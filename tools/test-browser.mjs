@@ -5,9 +5,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import {loadRecordings} from '../lib/recordings.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const recordingName = process.argv[2] || (await fs.readdir(root)).filter(name=>/^victoria-training-\d{4}-\d{2}-\d{2}-\d+L\d+R\.json$/.test(name)).sort().at(-1);
+const recordingExports=(await fs.readdir(root)).filter(name=>/^victoria-training-\d{4}-\d{2}-\d{2}-\d+L\d+R\.json$/.test(name)).sort();
+// The eight-journey release regression has known outcomes. A later export
+// belongs in the evaluator before becoming a new regression fixture.
+const releaseTraining='victoria-training-2026-11-08-23L23R.json';
+const releaseTest='victoria-training-2026-11-27-26L28R.json';
+const hasReleasePair=recordingExports.includes(releaseTraining)&&recordingExports.includes(releaseTest);
+const recordingName = process.argv[2] || (hasReleasePair ? releaseTest : recordingExports.at(-1));
 if (!recordingName || path.basename(recordingName)!==recordingName) throw new Error('A local training export filename is required');
+const trainingName=process.argv[3] || (recordingName===releaseTest&&hasReleasePair ? releaseTraining : recordingExports.filter(name=>name<recordingName).at(-1)) || recordingName;
+const releasePair=recordingName===releaseTest&&trainingName===releaseTraining;
+if (path.basename(trainingName)!==trainingName) throw new Error('A local earlier training export filename is required');
 const out=path.join(root,'test-results'); await fs.mkdir(out,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{try{
@@ -21,6 +31,33 @@ const url=`http://127.0.0.1:${server.address().port}/`;
 const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-extensions','--disable-sync']});
 const checks=[],errors=[],apiRequests=[];
 const check=(name,value)=>{assert.ok(value,name);checks.push(name);console.log('PASS',name);};
+async function replayJourney(page,raw){
+  return page.evaluate(async raw=>{
+    const s=motionLab.state;
+    cancelAnimationFrame(s.rafId);s.rafId=null;clearInterval(s.journalTimer);s.lastPredictionAt=Infinity;
+    const base=performance.now(),first=raw[0].time;
+    s.data=[];s.startTime=base;s.epochBase=Date.now()-base;
+    const snapshots=[];let next=1000;
+    for(const sample of raw){
+      const elapsed=sample.time-first;
+      s.data.push({...sample,time:base+elapsed});
+      if(elapsed>=next){
+        while(next<=elapsed)next+=1000;
+        s.lastSampleReceivedAt=performance.now();await motionLab.makeLivePrediction();
+        snapshots.push({t:elapsed,prediction:s.lastLivePrediction?.prediction||null,phase:s.lastLivePrediction?.phase||null,
+          direction:document.querySelector('#forecastDirection').textContent,probability:document.querySelector('#forecastProbability').textContent,
+          note:document.querySelector('#forecastNote').textContent,firm:document.querySelector('#liveForcastCard').classList.contains('is-firm')});
+      }
+    }
+    return {snapshots,duration:raw.at(-1).time-first,trainingCount:s.trainSet.count(),calibrationCount:s.forkCal?.n};
+  },raw);
+}
+async function finishWithoutLabel(page){
+  await page.locator('#recordBtn').click();
+  await page.waitForFunction(()=>!motionLab.state.finishing||document.querySelector('[data-answer="skip"]'));
+  if(await page.locator('[data-answer="skip"]').count())await page.locator('[data-answer="skip"]').click();
+  await page.waitForFunction(()=>!motionLab.state.finishing);
+}
 try{
   const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,hasTouch:true,isMobile:true});
   // Mock OS prompts and share target; actual IndexedDB, app, click and File
@@ -39,24 +76,36 @@ try{
   page.on('request',request=>{if(request.url().includes('/api/onedrive/'))apiRequests.push(request.url());});
   console.log('Loading app');
   await page.goto(url);await page.waitForFunction(()=>window.motionLab?.state.sync);
-  const dataset=JSON.parse((await fs.readFile(path.join(root,recordingName),'utf8')).replace(/^\uFEFF/,''));
-  const seed=dataset.examples.filter(e=>e.rawMotionData?.length);
+  const seed=loadRecordings([path.join(root,trainingName)]).examples;
+  const evaluation=trainingName===recordingName?seed:loadRecordings([path.join(root,recordingName)]).examples;
+  const trainingFingerprints=new Set(seed.map(e=>e.fingerprint));
+  const holdout=evaluation.filter(e=>!trainingFingerprints.has(e.fingerprint));
+  const holdoutReplays=[];
   console.log('Seeding history through same-origin local fixture');
   await page.waitForFunction(()=>window.motionLab?.state.trainSet);
   await page.evaluate(async name=>{
     const {examples}=await (await fetch('./'+name)).json();
     const {TrainingSet}=await import('./training-set.js');
     const set=new TrainingSet();set.fromJSON({version:3,examples});await set.save();
-  },recordingName);
+  },trainingName);
   console.log('Reloading and calibrating');
-  await page.reload();await page.waitForFunction(()=>window.motionLab?.state.forkCal?.liveYaw,{timeout:60000});
+  await page.reload();await page.waitForFunction(()=>window.motionLab?.state.forkCal?.liveYaw,null,{timeout:60000});
+  await page.locator('#toolsGroup').evaluate(el=>{el.open=true;});
+  check('Saved-journey accuracy is checked on demand',await page.locator('#accuracyReport').textContent()==='');
+  await page.locator('#checkAccuracyBtn').click();
+  await page.waitForFunction(()=>!document.querySelector('#checkAccuracyBtn').disabled,null,{timeout:120000});
+  const accuracyReport=await page.locator('#accuracyReport').textContent();
+  check('Saved-journey report distinguishes 15-second correctness, sustained correctness and Finish',releasePair
+    ? accuracyReport.includes('34/46 were correct 15 seconds before Finish, 24/46 stayed correct through Finish, and 40/46 were correct at Finish')
+    : /were correct 15 seconds before Finish, .*stayed correct through Finish, and .*were correct at Finish/.test(accuracyReport));
+  await page.locator('#toolsGroup').evaluate(el=>{el.open=false;});
   await page.locator('#sensorBtn').click();
   check('An unanswered optional compass permission cannot block granted motion recording',await page.locator('#recordBtn').isEnabled());
   await page.locator('#recordBtn').click();
   const start=await page.evaluate(()=>{const s=motionLab.state;cancelAnimationFrame(s.rafId);s.rafId=null;clearInterval(s.journalTimer);s.lastPredictionAt=Infinity;return {recording:s.recording,oneProbability:document.querySelectorAll('#forecastProbability').length,toolsVisible:!!document.querySelector('#toolsGroup').getClientRects().length};});
   check('Recording starts and hides settings',start.recording&&!start.toolsVisible);
   check('Exactly one direction probability element',start.oneProbability===1);
-  const raw=seed.at(-1).rawMotionData;
+  const raw=(holdout.at(-1)||seed.at(-1)).rawMotionData;
   const replay=await page.evaluate(async raw=>{
     const s=motionLab.state, base=performance.now(), first=raw[0].time;
     s.data=[];s.startTime=base;s.epochBase=Date.now()-base;
@@ -100,6 +149,52 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#saveOneDriveBtn').disabled);
   check('OneDrive save is prepared again automatically after reload',await page.locator('#saveOneDriveBtn').isVisible());
   check('Skipped label recording survives reload',await page.evaluate(async()=>(await motionLab.state.sync.listRecordings()).some(x=>x.complete)));
+  if(releasePair){
+    await page.waitForFunction(()=>motionLab.state.forkCal?.earlyHeading,null,{timeout:60000});
+    check('Early display calibration uses only the earlier export',await page.evaluate(n=>motionLab.state.trainSet.count()===n&&motionLab.state.forkCal.n===n,seed.length));
+    check('November browser study trains on 46 and evaluates 8 unseen journeys',seed.length===46&&holdout.length===8);
+    await page.locator('#sensorBtn').click();
+    for(const trip of holdout){
+      await page.locator('#recordBtn').click();
+      const played=await replayJourney(page,trip.rawMotionData);
+      const at15=played.snapshots.filter(s=>s.t<=played.duration-15000).at(-1);
+      const stable=at15&&played.snapshots.filter(s=>s.t>=at15.t).every(s=>s.prediction===trip.label);
+      check(`Unseen ${trip.id} is correct at15seconds and stays correct through Finish`,at15?.prediction===trip.label&&stable);
+      check(`Unseen ${trip.id} never trains on its own recording`,played.trainingCount===seed.length&&played.calibrationCount===seed.length);
+      const beforeFinish=played.snapshots.at(-1);
+      await finishWithoutLabel(page);
+      check(`Finish preserves unseen ${trip.id}'s exact last live display`,beforeFinish.direction===await page.locator('#forecastDirection').textContent()&&beforeFinish.probability===await page.locator('#forecastProbability').textContent());
+      holdoutReplays.push({id:trip.id,label:trip.label,...played});
+    }
+    const early=holdoutReplays.flatMap(r=>r.snapshots.filter(s=>s.phase==='early-heading'));
+    check('Unseen journey prefixes genuinely activate the new early compass display',early.length>0);
+    check('Every early compass display names its tentative source without a percentage or firm styling',early.every(s=>s.probability===''&&!s.firm&&s.note==='Early estimate from the compass turn'&&/^(Left|Right) platform$/.test(s.direction)));
+    const earlyJourney=holdoutReplays.find(r=>r.snapshots.filter(s=>s.t<=r.duration-15000).at(-1)?.phase==='early-heading')||holdoutReplays.find(r=>r.snapshots.some(s=>s.phase==='early-heading'));
+    const earlyFrame=earlyJourney.snapshots.filter(s=>s.phase==='early-heading'&&s.t<=earlyJourney.duration-15000).at(-1)||earlyJourney.snapshots.find(s=>s.phase==='early-heading');
+    const earlyRaw=holdout.find(e=>e.id===earlyJourney.id).rawMotionData;
+    await page.locator('#recordBtn').click();
+    const earlyPrefix=await replayJourney(page,earlyRaw.filter(s=>s.time-earlyRaw[0].time<=earlyFrame.t));
+    check('A real in-progress journey displays the early compass estimate before Finish',earlyPrefix.snapshots.at(-1).phase==='early-heading'&&earlyPrefix.snapshots.at(-1).probability==='');
+    // The accelerated replay pauses animation while feeding the prefix. Use
+    // the app's normal visible-page path to resume counters before capture.
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(()=>document.querySelector('#duration').textContent!=='0.0 s');
+    for(const size of [{width:390,height:844},{width:320,height:568}]){
+      await page.setViewportSize(size);
+      await page.screenshot({path:path.join(out,`iphone-early-${size.width}x${size.height}.png`)});
+    }
+    await page.setViewportSize({width:390,height:844});
+    await finishWithoutLabel(page);
+    check('Finish also preserves a tentative early direction without inventing a probability',await page.locator('#forecastDirection').textContent()===earlyPrefix.snapshots.at(-1).direction&&await page.locator('#forecastProbability').textContent()==='');
+    // Remove only compass data from a real unseen journey. The browser must
+    // retain the original motion-based path instead of inventing an early cue.
+    await page.locator('#recordBtn').click();
+    const fallback=await replayJourney(page,holdout.at(-1).rawMotionData.map(s=>({...s,heading:null,headingAccuracy:null})));
+    check('A real journey without compass readings never enters the early compass display',fallback.snapshots.every(s=>s.phase!=='early-heading'));
+    check('Motion-only fallback still produces the final platform estimate',fallback.snapshots.at(-1).prediction===holdout.at(-1).label&&/\d+%/.test(fallback.snapshots.at(-1).probability));
+    await finishWithoutLabel(page);
+    await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
+  }
   // Draft recovery survives reload, and incomplete recordings never upload.
   await page.locator('#sensorBtn').click();await page.locator('#recordBtn').click();
   check('OneDrive control is hidden during recording',!await page.locator('#saveOneDriveBtn').isVisible());
@@ -121,6 +216,21 @@ try{
     return {fresh,stale,unavailable:sample()};
   });
   check('Compass normalizes bearings and never repeats stale or unavailable readings',compass.fresh.heading===350&&compass.fresh.headingAccuracy===8&&compass.stale.heading===null&&compass.stale.headingAccuracy===null&&compass.unavailable.heading===null);
+  const queuedCompass=await page.evaluate(()=>{
+    const time=performance.now()+1000;
+    const stamped=(event,stamp)=>{Object.defineProperty(event,'timeStamp',{value:stamp});return event;};
+    const orient=(stamp,heading,accuracy)=>dispatchEvent(stamped(Object.assign(new Event('deviceorientation'),{webkitCompassHeading:heading,webkitCompassAccuracy:accuracy}),stamp));
+    const motion=stamp=>{dispatchEvent(stamped(new DeviceMotionEvent('devicemotion'),stamp));return motionLab.state.data.at(-1);};
+    const queued=stamped(new DeviceMotionEvent('devicemotion'),time);
+    orient(time+10,45,8);
+    dispatchEvent(queued);const olderMotion=motionLab.state.data.at(-1);
+    const freshMotion=motion(time+15);
+    orient(time+5,180,8);const olderOrientation=motion(time+16);
+    orient(time+20,90,-1);const unreliable=motion(time+21);
+    return {olderMotion,freshMotion,olderOrientation,unreliable};
+  });
+  check('Queued motion never receives a compass reading from its future',queuedCompass.olderMotion.heading===null&&queuedCompass.freshMotion.heading===45&&queuedCompass.olderOrientation.heading===45);
+  check('A compass explicitly reporting invalid accuracy clears its old bearing',queuedCompass.unreliable.heading===null&&queuedCompass.unreliable.headingAccuracy===null);
   await page.evaluate(async()=>{const store=motionLab.state.sync.store;window.originalPut=store.put;store.put=async()=>{throw new Error('Simulated full storage');};await motionLab.protectRecording(false);});
   await page.setViewportSize({width:320,height:568});
   check('Storage failure during capture needs no extra touch controls',await page.evaluate(()=>!document.querySelector('#emergencyDownload')&&!document.querySelector('#retryLocalSave')&&document.querySelector('#saveStatus').getBoundingClientRect().bottom<=innerHeight));
@@ -180,6 +290,7 @@ try{
   await page.evaluate(async()=>{await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline shell did not install')),15000))]);});
   await page.context().setOffline(true);await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
   check('Offline app-shell reload initializes local recording store',await page.evaluate(()=>!!motionLab.state.sync));
-  await fs.writeFile(path.join(out,'browser-results.json'),JSON.stringify({checks,errors,replay},null,2));
+  await fs.writeFile(path.join(out,'browser-results.json'),JSON.stringify({checks,errors,replay,
+    cohort:{trainingExport:trainingName,evaluationExport:recordingName,trainingCount:seed.length,unseenCount:holdout.length},accuracyReport,holdoutReplays},null,2));
   console.log(`${checks.length} browser checks passed; screenshots in test-results/`);
 }finally{await browser.close();server.close();}

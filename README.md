@@ -4,9 +4,23 @@ A hands-free Victoria line platform forecast for Stockwell → Brixton. The app
 runs as a static site on GitHub Pages, including offline recording. The **Save to OneDrive** button uses the iPhone system sheet and existing
 OneDrive account, with no new signup, server, card details, or running laptop.
 
-## November review — release v43
+## Earlier platform calls in release v44
 
-The newest export contains **46 distinct journeys, 23 left / 23 right**. It
+On the 54 recorded journeys, the live display was correct 15 seconds before
+Finish on **41/54**, up from **39/54**. It stayed correct from there through
+Finish on **31/54**, up from **30/54**. Both releases finished correct on
+**48/54**. Each journey was excluded from its own calibration.
+
+With calibration frozen on the earlier 46 journeys, both releases stayed
+correct from 15 seconds out on all eight newly added journeys at the standard
+replay timing. Moving the screen refresh by a quarter, half or three quarters
+of a second gave **7/8** for both. The new compass-based estimate is tentative.
+Open **Recordings & settings → Check 15-second accuracy** to replay the
+journeys saved on your own device. [Study and timing results](docs/early-prediction.md)
+
+## Earlier November review — release v43
+
+The 8 November export contains **46 distinct journeys, 23 left / 23 right**. It
 retains October's 42 and adds four. Calibration frozen on October gets **3/4**
 new journeys correct at Finish; the 5 November left-platform trip is the miss.
 Across all 46, leaving each journey out of its own calibration gives **40/46
@@ -23,7 +37,7 @@ recording recovery. The bundled relative-motion reference now uses all 46 trips.
 Full findings and checks are in [the November project review](docs/november-review.md)
 and [the detailed prediction review](docs/november-algorithm-review.md).
 
-Release v43 deploys from `main` through the existing GitHub Pages site. Physical
+Releases deploy from `main` through the existing GitHub Pages site. Physical
 iPhone sensor recording and actual OneDrive delivery still require a phone check.
 
 ## October development results (historical)
@@ -54,9 +68,9 @@ limits are in [the prediction study](docs/algorithm-results.md).
    OneDrive**, choose OneDrive in the system sheet and confirm the save. Settings
    provide older recordings, training backups, and unfinished-trip recovery.
 
-Only the most likely platform and its probability appear. Probabilities use
-five-point steps rather than decimal precision. Early values are explicitly
-tentative. New installations show 50% until sufficient real labelled journeys
+One platform appears at a time. The early compass estimate gives a direction
+with a tentative label. Motion-based probabilities appear in five-point steps.
+New installations show 50% until sufficient real labelled journeys
 are restored or collected; the bundled position reference is separate. Missing sensors or interrupted data suppress a route reading rather
 than invoking the retired classifier. Phone movement remains contamination;
 mathematical orientation invariance cannot remove actual handling.
@@ -137,7 +151,7 @@ Existing storage names `victoria-line-training-set` and `motion-lab-raw` remain
 unchanged. The independent journal uses `brixtonvibes-recording-outbox`.
 
 If an older installation still shows the chart dashboard, open
-[`update.html?release=43`](https://ccox1999.github.io/BrixtonVibes/update.html?release=43)
+[`update.html?release=44`](https://ccox1999.github.io/BrixtonVibes/update.html?release=44)
 while not recording. It installs the current app files and reopens the app;
 it never clears saved recordings, labels, localStorage or IndexedDB.
 

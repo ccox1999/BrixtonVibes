@@ -1,19 +1,20 @@
 /* One coherent offline app release. Never deletes recording databases or
  * localStorage. Boot/recovery code installs a release before loading the app. */
 "use strict";
-const CACHE_VERSION = "brixtonvibes-v43";
+const CACHE_VERSION = "brixtonvibes-v44";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css",
-  "./style.css?v=43",
-  "./app-bootstrap.js?v=43",
-  "./app.js?v=43",
+  "./style.css?v=44",
+  "./app-bootstrap.js?v=44",
+  "./app.js?v=44",
   "./features.js",
   "./classifier.js",
   "./training-set.js",
   "./raw-store.js",
   "./fork-engine.js",
+  "./early-heading.js",
   "./track-position.js",
   "./track-reference.js",
   "./track-view.js",

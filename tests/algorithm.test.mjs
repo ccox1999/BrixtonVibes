@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ForkEngine, yawIntegral, magSkew, liveReadingAt, replayDisplay, shownAt, calibrate } from '../fork-engine.js';
+import { ForkEngine, yawIntegral, magSkew, liveReadingAt, replayDisplay, shownAt, calibrate, estimateAccuracy } from '../fork-engine.js';
 import { loadRecordings } from '../lib/recordings.mjs';
 
 const cal={liveYaw:{sign:1,thr:0,sd:1},liveSkew:{sign:-1,thr:1,sd:1},
@@ -100,6 +100,26 @@ test('short recordings cannot fit partial arrival windows as complete training j
 test('empty recordings and timelines produce no retrospective answer',()=>{
   assert.deepEqual(replayDisplay([],cal),[]);
   assert.equal(shownAt([],0),null);
+});
+
+test('a real recording with insufficient evidence counts in the accuracy report',()=>{
+  const raw = samples(4800);
+  const training = Array.from({length: 6}, (_, i) => ({label: i < 3 ? 'left' : 'right', rawMotionData: raw}));
+  const before = estimateAccuracy(training, 3);
+  const after = estimateAccuracy([...training, {label: 'right', rawMotionData: raw.slice(0, 20)}], 3);
+  assert.equal(before.n, 6);
+  assert.deepEqual(after, {...before, n: 7});
+});
+
+test('Finish between display updates keeps the last visible prediction and its real deadline',()=>{
+  const raw = samples(4511);
+  raw.at(-1).rotationAlpha = null;
+  const timeline = replayDisplay(raw, cal);
+  assert.equal(timeline.at(-1).t, 90200);
+  assert.equal(timeline.at(-2).t, 90000);
+  assert.ok(timeline.at(-2).shown);
+  assert.deepEqual(timeline.at(-1).shown, timeline.at(-2).shown);
+  assert.deepEqual(shownAt(timeline, 15), timeline.find(row => row.t === 75000).shown);
 });
 
 test('untrained installations cannot invent a confident probability',()=>{

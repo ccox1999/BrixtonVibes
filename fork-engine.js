@@ -42,6 +42,8 @@
 
 "use strict";
 
+import { earlyHeadingScore, fitEarlyHeading } from './early-heading.js';
+
 /* v6 (30 October 2026): keep the independently tested yaw+jolt decision
  * and re-armable braking hold. Seven genuinely new October journeys all
  * passed the frozen September model; no tested weighting improved both
@@ -57,7 +59,8 @@
  * recovery, and ignore stale timestamps consistently in state and features.
  * Frozen October fitting gets 3/4 new November trips; development 40/46.
  */
-export const FORK_ENGINE_VERSION = 7;
+// v8 adds a tentative relative-compass reading on the moving approach.
+export const FORK_ENGINE_VERSION = 8;
 
 // Windows are relative to the arrival instant, in seconds before it.
 export const WIN_FINAL = [26.0, 10.0];
@@ -130,7 +133,7 @@ export const FREEZE_HOLD = 2.0;       // ... for this many seconds
 export const RELEASE_FRAC = 0.5;      // release once vibration >= this x cruise ...
 export const RELEASE_HOLD = 4.0;      // ... for this many seconds (moved off again)
 export const REREAD_DELAY = 8.0;      // s the screen stays clear after moving off
-export const REPORT_LEAD = 12.0;      // s before Stop the save pop-up reports
+export const REPORT_LEAD = 15;        // seconds before Finish used for live display accuracy
 // A freeze made before the train has been MOVING for this long is probably
 // a signal wait outside Brixton, not the final approach: it is still
 // frozen, but not presented as a firm call. "Moving" = a second whose
@@ -768,6 +771,7 @@ export function calibrate(examples) {
   const trips = measured.filter(Boolean);
   const cal = fitCalibration(trips);
   if (cal.liveYaw && cal.liveSkew) {
+    cal.earlyHeading = fitEarlyHeading(usable.filter((_, i) => measured[i]));
     // Estimate confidence from predictions made with each TRAINING journey
     // omitted. A caller performing outer leave-one-journey-out validation
     // therefore also omits its test journey from probability fitting.
@@ -776,9 +780,10 @@ export function calibrate(examples) {
       if (!measured[i]) continue;
       const fold = fitCalibration(measured.filter((m,j) => m && i !== j));
       if (!fold.liveYaw || !fold.liveSkew) continue;
+      const heading = cal.earlyHeading && fitEarlyHeading(usable.filter((_, j) => measured[j] && j !== i));
       const rows = confidenceTrajectory(usable[i].rawMotionData);
       for (const kind of ['firm', 'approach', 'tentative']) {
-        const group = rows.filter(r => r.kind === kind);
+        const group = rows.filter(r => r.kind === kind && !(heading && r.usesHeading));
         for (const r of group) observations[kind].push({
           z: readingFromComponents(r.yaw, r.skew, fold),
           y: usable[i].label === 'left' ? 1 : 0, w: 1 / group.length,
@@ -795,6 +800,12 @@ export function calibrate(examples) {
   return cal;
 }
 
+// The app uses its built-in motion rule if the user's platforms are poorly
+// separated. Replay must make the same choice for each training fold.
+export function calibrationForDisplay(cal) {
+  return cal?.separation > 0.5 ? cal : null;
+}
+
 const confidenceTrajectoryCache = new WeakMap();
 
 // Freeze/release timing depends on vibration alone, so these measurements
@@ -804,18 +815,25 @@ function confidenceTrajectory(raw) {
   if (confidenceTrajectoryCache.has(raw)) return confidenceTrajectoryCache.get(raw);
   const unit = { sign: 1, thr: 0, sd: 1 };
   const engine = new ForkEngine({ liveYaw: unit, liveSkew: unit });
-  const rows = [];
+  const rows = [], observed = [];
+  // Eligibility is independent of the fitted compass threshold. Exclude
+  // replaced motion readings only in folds that can actually fit the compass.
+  const checkHeading = raw.some(s => Number.isFinite(s.heading));
+  const unitHeading = { sign: 1, threshold: 0, scale: 1 };
   let next = raw[0].time + 1000;
   for (let i=0; i<raw.length; i++) {
-    const s=raw[i], tick=s.time>=next || i===raw.length-1;
-    const v=engine.update(s,raw,tick);
+    const s=raw[i], tick=s.time>=next;
+    observed.push(s);
+    const v=engine.update(s,observed,tick);
     if (!tick) continue;
     while (next<=s.time) next+=1000;
     if (!v || !['firm','held','provisional'].includes(v.phase)) continue;
     const t=engine.frozen ? engine.readAt : s.time;
-    const skew=magSkew(raw,t,LIVE_SKEW_TRAIL,0);
+    const skew=magSkew(observed,t,LIVE_SKEW_TRAIL,0);
     if (skew===null) continue;
-    rows.push({ kind:probabilityKind(v.phase,engine.movingSec), yaw:yawIntegral(raw,t,LIVE_YAW_TRAIL,0), skew });
+    const usesHeading = checkHeading &&
+      engine.earlyReading(observed, s.time, unitHeading, v.phase, v.elapsed, v.score) !== null;
+    rows.push({ kind:probabilityKind(v.phase,engine.movingSec), yaw:yawIntegral(observed,t,LIVE_YAW_TRAIL,0), skew, usesHeading });
   }
   confidenceTrajectoryCache.set(raw,rows);
   return rows;
@@ -966,6 +984,7 @@ export class ForkEngine {
    * @returns {object} {phase, pLeft, prediction, elapsed, armed, frozen}
    *   phase: "waiting"     no usable reading; the display clears
    *          "provisional" the rolling reading; not a firm call
+   *          "early-heading" relative compass turn, tentative with no fitted probability
    *          "firm"        the call frozen as braking began
    *          "held"        frozen too, but too early in the journey to be
    *                        the platform — probably a signal wait; not firm
@@ -1107,11 +1126,17 @@ export class ForkEngine {
       score = c.sign*(score-c.thrEarly)/c.scaleEarly;
       p = .5; // no calibrated probability exists on a fresh installation
     }
+    const early = this.earlyReading(all, t, c.earlyHeading, phase, elapsed, score);
+    if (early !== null) {
+      phase = 'early-heading';
+      score = early;
+      p = null; // the motion-only confidence curve does not describe this reading
+    }
     return {
       phase,
       score,
       pLeft: p,
-      pRight: 1 - p,
+      pRight: p === null ? null : 1 - p,
       prediction: score > 0 ? "left" : "right",
       elapsed,
       armed: this.armed,
@@ -1121,6 +1146,14 @@ export class ForkEngine {
       probabilityReliable:phase==='firm' && (c.probability?.firm?.journeys||0)>=8,
       confidenceKind:phase==='firm' && c.probability ? 'calibrated-firm' : 'tentative',
     };
+  }
+
+  earlyReading(samples, time, calibration, phase, elapsed, score) {
+    if (!calibration || time <= this.invalidUntil) return null;
+    return earlyHeadingScore(samples, time, calibration, {
+      phase, elapsed, score, movingSec: this.movingSec, frozen: this.frozen,
+      lowSince: this.lowSince, releasedAt: this.releasedAt,
+    });
   }
 
   /**
@@ -1161,8 +1194,7 @@ export function liveReadingAt(samples, t, cal) {
  * and "cleared" blank the reading. Missing evidence never preserves a
  * stale apparently current prediction.
  *
- * Passing the whole recording is causal: every window reads only samples
- * at or before the instant being evaluated.
+ * Each update receives only the samples observed up to that instant.
  *
  * @param {Array} samples  a finished recording
  * @param {object} cal     calibration from calibrate()
@@ -1173,20 +1205,24 @@ export function liveReadingAt(samples, t, cal) {
 export function replayDisplay(samples, cal) {
   if (!samples?.length) return [];
   const engine = new ForkEngine(cal);
-  const out = [];
+  const out = [], observed = [];
   let shown = null;
   let nextTick = samples[0].time + 1000;
   const last = samples.length - 1;
   for (let i = 0; i <= last; i++) {
     const s = samples[i];
-    const tick = s.time >= nextTick || i === last;
-    const v = engine.update(s, samples, tick);
-    if (!tick || !v) continue;
-    while (nextTick <= s.time) nextTick += 1000;
+    observed.push(s);
+    const tick = s.time >= nextTick;
+    const v = engine.update(s, observed, tick);
+    if (!tick) continue;
+    nextTick += (Math.floor((s.time - nextTick) / 1000) + 1) * 1000;
+    if (!v) continue;
     if (v.phase === "cleared" || v.phase === "waiting") shown = null;
     else shown = { prediction: v.prediction, pLeft: v.pLeft, phase: v.phase, score:v.score, confidenceKind:v.confidenceKind, dataQuality:v.dataQuality };
     out.push({ t: s.time, shown });
   }
+  // Finish preserves the displayed call, including a blank, between timer ticks.
+  if (out.at(-1)?.t !== samples[last].time) out.push({ t: samples[last].time, shown });
   return out;
 }
 
@@ -1204,7 +1240,8 @@ export function shownAt(timeline, lead) {
  * replayed (replayDisplay) with a calibration fitted on all the OTHERS
  * (leave-one-out), so no trip grades itself. Shown after each label.
  *
- *   atJunctionCorrect  on screen REPORT_LEAD (12) s before Stop
+ *   atJunctionCorrect  on screen REPORT_LEAD seconds before Finish
+ *   stableCorrect      correct from that checkpoint through Finish, without a blank
  *   atStopCorrect      on screen when Stop was tapped — the frozen number
  *
  * Nothing on screen counts as wrong. Each trip's calibration values are
@@ -1212,28 +1249,30 @@ export function shownAt(timeline, lead) {
  *
  * @param {Array} examples     {label, rawMotionData}
  * @param {number} minPerSide  below this many trips per side, returns null
- * @returns {{n:number, atJunctionCorrect:number, atStopCorrect:number}|null}
+ * @returns {{n:number, atJunctionCorrect:number, stableCorrect:number, atStopCorrect:number}|null}
  */
 export function estimateAccuracy(examples, minPerSide = 5) {
-  const trips = [], raws = [], labels = [];
-  for (const ex of examples || []) {
-    if (ex.label !== "left" && ex.label !== "right") continue;
-    if (/^\s*(fake|synthetic)\b/i.test(ex.notes || '')) continue;
-    const m = measureTrip(ex);
-    if (!m) continue;
-    trips.push(m); raws.push(ex.rawMotionData); labels.push(ex.label);
-  }
-  const nLeft = labels.filter((l) => l === "left").length;
-  if (nLeft < minPerSide || trips.length - nLeft < minPerSide) return null;
+  const trips = (examples || []).filter(ex => ['left', 'right'].includes(ex.label) &&
+    !/^\s*(fake|synthetic)\b/i.test(ex.notes || '') && ex.rawMotionData?.length > 0);
+  const measured = trips.map(measureTrip);
+  const usable = measured.filter(Boolean);
+  const nLeft = usable.filter(m => m.left).length;
+  if (nLeft < minPerSide || usable.length - nLeft < minPerSide) return null;
 
-  let atJunctionCorrect = 0, atStopCorrect = 0;
+  let atJunctionCorrect = 0, stableCorrect = 0, atStopCorrect = 0;
   for (let i = 0; i < trips.length; i++) {
-    const cal = fitCalibration(trips.filter((_, j) => j !== i));
-    const tl = replayDisplay(raws[i], cal);
+    const cal = calibrationForDisplay(fitCalibration(measured.filter((m, j) => m && j !== i)));
+    if (cal?.liveYaw && cal.liveSkew) cal.earlyHeading = fitEarlyHeading(trips.filter((_, j) => measured[j] && j !== i));
+    const { rawMotionData: raw, label } = trips[i];
+    const tl = replayDisplay(raw, cal);
     const junction = shownAt(tl, REPORT_LEAD);
     const stop = tl[tl.length - 1].shown;
-    if (junction && junction.prediction === labels[i]) atJunctionCorrect++;
-    if (stop && stop.prediction === labels[i]) atStopCorrect++;
+    if (junction?.prediction === label) {
+      atJunctionCorrect++;
+      const cutoff = raw.at(-1).time - REPORT_LEAD * 1000;
+      if (tl.every(row => row.t <= cutoff || row.shown?.prediction === label)) stableCorrect++;
+    }
+    if (stop?.prediction === label) atStopCorrect++;
   }
-  return { n: trips.length, atJunctionCorrect, atStopCorrect };
+  return { n: trips.length, atJunctionCorrect, stableCorrect, atStopCorrect };
 }

@@ -1,5 +1,16 @@
 # BrixtonVibes — Project Context
 
+## Early approach prediction — v44 / engine v8
+
+The 27 November 26L28R export adds eight journeys to the earlier 46.
+Release 44 uses relative compass turn during the moving approach when
+historical headings and current sensors support it. Its early direction
+carries no numeric probability. The braking hold and Finish preserve the
+display. Settings can replay saved journeys against the 15-second deadline.
+See [the comparison with v43](docs/early-prediction.md) for calibration,
+timing sensitivity, sustained accuracy and limits. The physical track
+reference remains the independent 46-journey movement profile.
+
 ## November review — v43 / engine v7 (8 November 2026)
 
 The new 23L23R export has 46 distinct journeys: October's identical 42 plus four

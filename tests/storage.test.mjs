@@ -158,6 +158,25 @@ test('a failed metadata save preserves raw data for the still-saved journey', as
   assert.equal(JSON.parse(metadata.get('delete-test')).examples.length, 0);
 });
 
+test('training raw storage and backup retain heading wrap, freshness and missing readings', async () => {
+  const samples = [
+    { time: 1, ax: null, heading: null, headingAccuracy: null },
+    { time: 2, ax: .1, heading: 359.9, headingAccuracy: 4, headingAgeMs: 20 },
+    { time: 3, ax: .2, heading: .1, headingAccuracy: 5, headingAgeMs: 35 },
+  ];
+  const set = new TrainingSet('heading-roundtrip');
+  set.fromJSON({ examples: [example('example-1', { recordingId: 'heading-history', rawMotionData: samples })] });
+  await set.save();
+  assert.equal(set.examples[0].rawMotionData, undefined);
+  const reloaded = new TrainingSet('heading-roundtrip');
+  await reloaded.load();
+  assert.deepEqual(await reloaded.getRawMotionData('example-1'), samples);
+  const backup = await reloaded.toJSONWithRaw();
+  const imported = new TrainingSet();
+  imported.fromJSON(JSON.parse(JSON.stringify(backup)));
+  assert.deepEqual(imported.examples[0].rawMotionData, samples);
+});
+
 test('clearing training data preserves metadata, memory and raw if metadata removal fails', async () => {
   const set = new TrainingSet('clear-test');
   set.fromJSON({ examples: [example('example-1', { recordingId: 'clear-recording', rawMotionData: [{ time: 1 }] })] });

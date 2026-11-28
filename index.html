@@ -28,8 +28,8 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=43" />
-    <script type="module" src="app-bootstrap.js?v=43"></script>
+    <link rel="stylesheet" href="style.css?v=44" />
+    <script type="module" src="app-bootstrap.js?v=44"></script>
   </head>
   <body>
     <noscript
@@ -46,7 +46,7 @@
               STOCKWELL <span aria-hidden="true">→</span> BRIXTON
             </p>
           </div>
-          <span class="line-badge">VICTORIA · v43</span>
+          <span class="line-badge">VICTORIA · v44</span>
         </header>
         <section
           id="liveForcastCard"
@@ -136,9 +136,11 @@
           </p>
         </section>
         <details class="tools-group card" id="toolsGroup">
-          <summary>Recordings &amp; settings · v43</summary>
+          <summary>Recordings &amp; settings · v44</summary>
           <div class="tools-body">
             <div id="trainingStatus" class="training-status-text"></div>
+            <button id="checkAccuracyBtn" class="btn btn-outline" disabled>Check 15-second accuracy</button>
+            <p id="accuracyReport" class="diagnostic-note" role="status"></p>
             <p id="cloudStatus" class="save-status">
               OneDrive: local storage available
             </p>

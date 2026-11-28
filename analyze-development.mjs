@@ -1,5 +1,6 @@
 /** Reproducible whole-journey experiments. Raw recordings remain local. */
 import fs from 'node:fs';
+import { roundShown, summarizeReadings } from './lib/prediction-metrics.mjs';
 import { loadRecordings, inventory } from './lib/recordings.mjs';
 import * as baseline from './fork-engine-baseline.js';
 import * as current from './fork-engine.js';
@@ -75,45 +76,18 @@ function evaluate(trainFor, test, variant) {
 }
 
 function metrics(rows, lead) {
-  const count = rows.length;
-  const observations = rows.map(r => ({ label: r.label, shown: r.at[lead] })).filter(x => x.shown);
-  let brier = 0, logLoss = 0, high = 0, highWrong = 0, ece = 0;
-  for (const { label, shown: s } of observations) {
-    const y = label === 'left' ? 1 : 0, p = Math.max(.0001, Math.min(.9999, s.pLeft));
-    brier += (p-y)**2;
-    logLoss -= y*Math.log(p)+(1-y)*Math.log(1-p);
-    if (Math.max(p,1-p) >= .8) { high++; if (s.prediction !== label) highWrong++; }
-  }
-  for (let bin=0; bin<5; bin++) {
-    const group = observations.filter(x => Math.min(4, Math.floor(Math.max(x.shown.pLeft, 1-x.shown.pLeft)*5)) === bin);
-    if (!group.length) continue;
-    const confidence = group.reduce((sum,x) => sum+Math.max(x.shown.pLeft,1-x.shown.pLeft),0)/group.length;
-    const accuracy = group.filter(x=>x.shown.prediction===x.label).length/group.length;
-    ece += group.length/observations.length*Math.abs(confidence-accuracy);
-  }
-  return { correct: observations.filter(x=>x.shown.prediction===x.label).length, count, shown: observations.length,
-    accuracy: count ? observations.filter(x=>x.shown.prediction===x.label).length/count : null,
-    brier: observations.length ? brier/observations.length : null, logLoss: observations.length ? logLoss/observations.length : null, ece: observations.length ? ece : null,
-    highConfidence: high, highConfidenceWrong: highWrong, falseConfidenceRate: high ? highWrong/high : null };
+  return summarizeReadings(rows.map(r => ({ label: r.label, shown: r.at[lead] })));
 }
 
 function summary(rows) {
   const median = xs => { const x=xs.filter(Number.isFinite).sort((a,b)=>a-b); return x.length?x[Math.floor(x.length/2)]:null; };
   const liveMetrics=rs=>{
-    const live=rs.map(r=>{
-    const seen=r.timeline.filter(x=>x.shown), high=seen.filter(x=>Math.max(x.shown.pLeft,1-x.shown.pLeft)>=.8);
-    return { brier:seen.length ? seen.reduce((sum,x)=>sum+(x.shown.pLeft-(r.label==='left'?1:0))**2,0)/seen.length : null,
-      high:high.length, highWrong:high.filter(x=>x.shown.prediction!==r.label).length };
-    });
-    const withReadings=live.filter(r=>r.brier!==null);
-    return {journeysWithReadings:withReadings.length,journeyWeightedBrier:withReadings.length ? withReadings.reduce((sum,r)=>sum+r.brier,0)/withReadings.length : null,
-      highConfidenceTicks:live.reduce((sum,r)=>sum+r.high,0),highConfidenceWrongTicks:live.reduce((sum,r)=>sum+r.highWrong,0)};
-  };
-  const roundShown=s=>{
-    if(!s)return null;
-    const probability=s.prediction==='left'?s.pLeft:1-s.pLeft;
-    const rounded=Math.round(probability*20)/20;
-    return {...s,pLeft:s.prediction==='left'?rounded:1-rounded};
+    const live = rs.map(r => summarizeReadings(r.timeline.map(x => ({ label: r.label, shown: x.shown }))));
+    const quantified = live.filter(r => r.quantified > 0);
+    return { journeysWithReadings: live.filter(r => r.shown > 0).length, journeysWithProbabilities: quantified.length,
+      journeyWeightedBrier: quantified.length ? quantified.reduce((sum, r) => sum + r.brier, 0) / quantified.length : null,
+      highConfidenceTicks: live.reduce((sum, r) => sum + r.highConfidence, 0),
+      highConfidenceWrongTicks: live.reduce((sum, r) => sum + r.highConfidenceWrong, 0) };
   };
   const rounded=rows.map(r=>({...r,at:Object.fromEntries(Object.entries(r.at).map(([lead,s])=>[lead,roundShown(s)])),
     timeline:r.timeline.map(x=>({...x,shown:roundShown(x.shown)}))}));

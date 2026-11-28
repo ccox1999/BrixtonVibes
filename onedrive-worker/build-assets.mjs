@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(root, ".onedrive-public");
-const names = ["index.html", "style.css", "app.js", "app-bootstrap.js", "update.html", "update.js", "features.js", "classifier.js", "training-set.js", "raw-store.js", "fork-engine.js", "onedrive-sync.js", "native-save.js", "track-position.js", "track-reference.js", "track-view.js", "manifest.json", "sw.js", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const names = ["index.html", "style.css", "app.js", "app-bootstrap.js", "update.html", "update.js", "features.js", "classifier.js", "training-set.js", "raw-store.js", "fork-engine.js", "early-heading.js", "onedrive-sync.js", "native-save.js", "track-position.js", "track-reference.js", "track-view.js", "manifest.json", "sw.js", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 // Verify the absolute deletion target before removing this generated folder.
 // A clean rebuild also removes stale nested files and links that an allowlist
 // copy alone would leave available to the static hosting service.

@@ -116,6 +116,8 @@ async function loadMLModules() {
       accelCanvas: requireElement("accelChart"),
       gyroCanvas: requireElement("gyroChart"),
       trainingStatus: requireElement("trainingStatus"),
+      checkAccuracyBtn: requireElement("checkAccuracyBtn"),
+      accuracyReport: requireElement("accuracyReport"),
       liveForcastCard: requireElement("liveForcastCard"),
       forecastDirection: requireElement("forecastDirection"),
       forecastProbability: requireElement("forecastProbability"),
@@ -170,17 +172,18 @@ async function loadMLModules() {
     // motionTime().
     motionTsOffset: null,
     // Latest compass reading (degrees clockwise from magnetic north) and its
-    // accuracy (± degrees; iOS only), from deviceorientation. Recorded on
-    // each motion sample for future analysis only — nothing predicts from
-    // it yet. null until the first reading (or if the device has none).
+    // accuracy (± degrees; iOS only), from deviceorientation. The early
+    // estimate uses changes in fresh headings. Missing readings stay null.
     heading: null,
     headingAccuracy: null,
     lastOrientationAt: null,
+    lastOrientationEventTime: null,
 
     // ML state (Phase 1 & 2)
     trainSet: null,           // TrainingSet instance (loaded on init)
     trainSetLoading: null,
     calibrationRequest: 0,
+    accuracyRequest: 0,
     calibrationDeferred: false,
     classifier: null,         // cached KNNClassifier (Phase 2 live predictions)
     classifierBuiltFor: -1,   // trainSet.count() the cached classifier was built from
@@ -514,6 +517,9 @@ async function loadMLModules() {
     }`;
     ui.trainingStatus.textContent = text;
     ui.trainingStatus.classList.remove("hidden");
+    state.accuracyRequest++;
+    ui.checkAccuracyBtn.disabled = leftCount < 5 || rightCount < 5;
+    ui.accuracyReport.textContent = '';
 
     // Enable backup button if there's any training data to back up
     ui.backupBtn.disabled = totalExamples === 0;
@@ -578,7 +584,7 @@ async function loadMLModules() {
   async function loadLabelledTrips() {
     const trips = [];
     for (const ex of state.trainSet?.examples || []) {
-      if (!ex || !ex.label || /fake|synthetic/i.test(ex.notes || '')) continue;
+      if (!ex || !ex.label || /^\s*(fake|synthetic)\b/i.test(ex.notes || '')) continue;
       const raw = await state.trainSet.getRawMotionData(ex.id);
       if (raw && raw.length) trips.push({ label: ex.label, rawMotionData: raw, notes: ex.notes });
     }
@@ -605,11 +611,11 @@ async function loadMLModules() {
       const examples = trips || (await loadLabelledTrips());
       if (examples.length < 6) return;
       if (state.recording || request !== state.calibrationRequest) return;
-      const cal = ml.forkEngine.calibrate(examples);
+      const cal = ml.forkEngine.calibrationForDisplay(ml.forkEngine.calibrate(examples));
       nextReference = ml.position.buildTrackReference(examples);
       // Only adopt a calibration that actually separates the classes; a
       // degenerate one would be worse than the shipped defaults.
-      if (cal && cal.separation > 0.5) {
+      if (cal) {
         nextCalibration = cal;
         console.info("[fork] calibrated from", cal.n, "trips; sign", cal.sign,
                      "separation", cal.separation.toFixed(2));
@@ -701,15 +707,16 @@ async function loadMLModules() {
         // the call (fork-engine.js v5.1).
         const firm = forkOut.phase === "firm";
         state.lastLivePrediction = {
-          pLeft: forkOut.pLeft, pRight: forkOut.pRight, prediction: forkOut.prediction, source: "fork-engine", firm,
+          pLeft: forkOut.pLeft, pRight: forkOut.pRight, prediction: forkOut.prediction, source: "fork-engine", phase: forkOut.phase, firm,
         };
-        updateForecastPodium(forkOut.pLeft * 100, forkOut.pRight * 100, forkOut.prediction);
+        updateForecastPodium(forkOut);
         renderPosition();
         setForecastStyle(firm ? "firm" : "provisional");
         ui.forecastNote.textContent = firm
           ? forkOut.probabilityReliable ? "Braking — held estimate from past journeys" : "Braking — limited calibration data"
           : forkOut.phase === "held"
             ? "slowing — could be a signal stop, not the platform"
+            : forkOut.phase === "early-heading" ? "Early estimate from the compass turn"
             : "Tentative — little reliable branch evidence yet";
         return;
       }
@@ -744,18 +751,12 @@ async function loadMLModules() {
     } finally { state.predictionPending = false; }
   }
 
-  /**
-   * Update the forecast podium. Each row is a fixed direction; the row with
-   * the higher percentage takes the top rank, and the rank-top / rank-bottom
-   * classes animate the two rows sliding past each other on a lead change.
-   */
-  function updateForecastPodium(leftPct, rightPct, prediction) {
-    const leader = prediction || (leftPct >= rightPct ? 'left' : 'right');
-    const probability = leader === 'left' ? leftPct : rightPct;
-    ui.forecastDirection.textContent = leader === 'left' ? 'Left platform' : 'Right platform';
+  function updateForecastPodium({ pLeft, pRight, prediction }) {
+    const probability = prediction === 'left' ? pLeft : pRight;
+    ui.forecastDirection.textContent = prediction === 'left' ? 'Left platform' : 'Right platform';
     // Five-point steps reflect the small calibration sample; no decimal certainty.
-    ui.forecastProbability.textContent = `${Math.round(probability / 5) * 5}%`;
-    state.lastDisplayedLeader = leader;
+    ui.forecastProbability.textContent = Number.isFinite(probability) ? `${Math.round(probability * 20) * 5}%` : '';
+    state.lastDisplayedLeader = prediction;
   }
 
   function clearForecastPodium() {
@@ -913,32 +914,10 @@ async function loadMLModules() {
       // Update UI
       const stats = state.trainSet.getStats();
 
-      // The new trip sharpens the fork engine, and the user should see how
-      // good its LIVE call is on their own trips: each one replayed through
-      // the engine exactly as the screen showed it, calibrated on the others
-      // (fork-engine.js estimateAccuracy). Both need every raw recording, so
-      // load it once. The trip is already saved, so a failure here must not
-      // surface as "Failed to save" — it only costs the accuracy line.
-      let accuracyLine = "";
-      try {
-        const trips = await loadLabelledTrips();
-        await refreshForkCalibration(trips);
-        const acc = ml.forkEngine.estimateAccuracy(trips);
-        if (acc) {
-          const pct = (c) => `${Math.round((100 * c) / acc.n)}% (${c}/${acc.n})`;
-          accuracyLine =
-            `\n\nLive call on your ${acc.n} trips, each tested against the others:` +
-            `\n• ${ml.forkEngine.REPORT_LEAD} s before arrival: ${pct(acc.atJunctionCorrect)}` +
-            `\n• frozen when you tapped Stop: ${pct(acc.atStopCorrect)}`;
-        } else {
-          accuracyLine = `\n\n(Accuracy is shown once you have 5+ trips of each side.)`;
-        }
-      } catch (err) {
-        console.warn("[fork] accuracy estimate skipped:", err);
-      }
+      await refreshForkCalibration();
 
       console.info(
-        `✓ Saved to training set!\n\nTotal: ${stats.totalExamples} examples\nLeft: ${stats.leftCount} | Right: ${stats.rightCount}${accuracyLine}\n\nBackup saved automatically — download anytime via "⬇️ Backup Data".`
+        `✓ Saved to training set!\n\nTotal: ${stats.totalExamples} examples\nLeft: ${stats.leftCount} | Right: ${stats.rightCount}\n\nBackup saved automatically — download anytime via "⬇️ Backup Data".`
       );
 
       await updateTrainingStatus();
@@ -949,6 +928,30 @@ async function loadMLModules() {
   }
 
   // ---------- Local-first preservation and independent position UI --------
+
+  ui.checkAccuracyBtn.addEventListener('click', async () => {
+    if (state.recording) return;
+    const request = ++state.accuracyRequest;
+    ui.checkAccuracyBtn.disabled = true;
+    ui.accuracyReport.textContent = 'Replaying your saved journeys…';
+    try {
+      const trips = await loadLabelledTrips();
+      const ml = await loadMLModules();
+      if (request !== state.accuracyRequest || state.recording) return;
+      const acc = ml.forkEngine.estimateAccuracy(trips);
+      ui.accuracyReport.textContent = acc
+        ? `With each journey tested against the others, ${acc.atJunctionCorrect}/${acc.n} were correct 15 seconds before Finish, ${acc.stableCorrect}/${acc.n} stayed correct through Finish, and ${acc.atStopCorrect}/${acc.n} were correct at Finish.`
+        : 'This check needs five usable recordings for each platform.';
+    } catch (error) {
+      if (request === state.accuracyRequest) ui.accuracyReport.textContent = 'Could not replay the saved journeys. Try again.';
+      console.warn('[fork] accuracy replay failed:', error);
+    } finally {
+      if (request === state.accuracyRequest) {
+        ui.checkAccuracyBtn.disabled = false;
+        if (state.recording) ui.accuracyReport.textContent = '';
+      }
+    }
+  });
 
   function showSaveError(error) {
     ui.saveStatus.textContent = 'Local save failed — keep this page open and save to OneDrive or retry.';
@@ -1496,7 +1499,13 @@ async function loadMLModules() {
     const acc = event.acceleration;
     const rot = event.rotationRate; // iOS reports °/s (per spec)
     const aig = event.accelerationIncludingGravity;
-    const freshCompass = state.lastOrientationAt !== null && performance.now() - state.lastOrientationAt <= COMPASS_MAX_AGE_MS;
+    // iOS may deliver queued motion after a newer compass event. Only attach
+    // a heading that had already occurred at this motion sample's timestamp.
+    const eventAge = state.lastOrientationEventTime !== null && event.timeStamp > 0
+      ? event.timeStamp - state.lastOrientationEventTime : null;
+    const freshCompass = state.lastOrientationAt !== null &&
+      performance.now() - state.lastOrientationAt <= COMPASS_MAX_AGE_MS &&
+      (eventAge === null || (eventAge >= 0 && eventAge <= COMPASS_MAX_AGE_MS));
 
     // Reading time (not handler-run time) — see motionTime(). Guard monotonic
     // so the buffer stays sorted for the binary-search window lookups.
@@ -1540,10 +1549,8 @@ async function loadMLModules() {
   }
 
   /**
-   * Compass. Recorded for future analysis ONLY — the predictor does not use
-   * it. The hope is a heading reference could show the turn at the points
-   * directly; whether it survives the tunnel's magnetic noise (traction
-   * current, steel) is exactly what the recordings are meant to find out.
+   * Record absolute compass readings so the engine can measure the relative
+   * turn over a recent window on the moving approach.
    *
    * iOS gives webkitCompassHeading (degrees clockwise from magnetic north)
    * and webkitCompassAccuracy (± degrees; negative = unreliable). Other
@@ -1561,6 +1568,10 @@ async function loadMLModules() {
     // An unavailable absolute reading invalidates the previous one. Relative
     // orientation events from another source do not overwrite a valid compass.
     if (heading === null && !event.absolute && !('webkitCompassHeading' in event)) return;
+    const time = Number.isFinite(event.timeStamp) && event.timeStamp > 0 ? event.timeStamp : null;
+    if (time !== null && state.lastOrientationEventTime !== null && time < state.lastOrientationEventTime) return;
+    state.lastOrientationEventTime = time;
+    if (Number.isFinite(event.webkitCompassAccuracy) && event.webkitCompassAccuracy < 0) heading = null;
     state.heading = heading === null ? null : ((heading % 360) + 360) % 360;
     state.lastOrientationAt = heading === null ? null : performance.now();
     state.headingAccuracy =
@@ -1669,11 +1680,12 @@ async function loadMLModules() {
     // Attach only while recording: a permanently-attached devicemotion
     // listener keeps iOS sensors powered and drains the battery even idle.
     window.addEventListener("devicemotion", handleMotion, { passive: true });
-    // Compass (recorded only). iOS reports it on deviceorientation, other
+    // iOS reports the compass on deviceorientation, other
     // browsers on deviceorientationabsolute; listening to both is harmless.
     state.heading = null;
     state.headingAccuracy = null;
     state.lastOrientationAt = null;
+    state.lastOrientationEventTime = null;
     window.addEventListener("deviceorientation", handleOrientation, { passive: true });
     window.addEventListener("deviceorientationabsolute", handleOrientation, { passive: true });
 

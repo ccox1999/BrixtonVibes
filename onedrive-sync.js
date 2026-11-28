@@ -46,9 +46,12 @@ export class IndexedDBRecordingStore {
         // closes. Do not retain that unobserved connection.
         if (settled) { req.result.close(); return; }
         settled = true;
-        this.db = req.result;
-        this.db.onversionchange = () => { this.db.close(); this.db = null; this.opening = null; };
-        resolve(this.db);
+        const db = req.result;
+        this.db = db;
+        const invalidate = () => { if (this.db === db) { this.db = null; this.opening = null; } };
+        db.onversionchange = () => { db.close(); invalidate(); };
+        db.onclose = invalidate;
+        resolve(db);
       };
       req.onerror = () => { settled = true; reject(req.error || new Error("Recording storage unavailable")); };
       req.onblocked = () => { settled = true; reject(new Error("Close the other app tab to save recordings")); };
@@ -76,11 +79,19 @@ export class IndexedDBRecordingStore {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction([STORE, META], "readwrite");
-      tx.objectStore(STORE).put(row);
-      tx.objectStore(META).put(recordingMetadata(row));
       tx.oncomplete = () => resolve(row.id);
       tx.onerror = () => reject(tx.error || new Error("Recording could not be saved"));
       tx.onabort = () => reject(tx.error || new Error("Recording save interrupted"));
+      try {
+        tx.objectStore(STORE).put(row);
+        tx.objectStore(META).put(recordingMetadata(row));
+      } catch (error) {
+        // A synchronous exception does not abort IndexedDB automatically.
+        // Without this, the already-queued raw write can commit alone and
+        // leave a recording invisible to the compact history/recovery list.
+        try { tx.abort(); } catch {}
+        reject(error);
+      }
     });
   }
 }

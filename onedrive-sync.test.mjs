@@ -61,6 +61,28 @@ test("journal storage closes late connections after a blocked opening", async ()
   } finally { globalThis.indexedDB = previous; }
 });
 
+test("journal storage reopens after an unexpected connection closure", async () => {
+  const previous = globalThis.indexedDB;
+  const connections = [];
+  globalThis.indexedDB = { open() {
+    const db = { close() {} };
+    connections.push(db);
+    const request = { result: db };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  } };
+  try {
+    const store = new IndexedDBRecordingStore();
+    const first = await store.open();
+    first.onclose();
+    const reopened = await store.open();
+    assert.notEqual(reopened, first);
+    assert.equal(connections.length, 2);
+    first.onclose(); // A late old event must not clear the new connection.
+    assert.equal(await store.open(), reopened);
+  } finally { globalThis.indexedDB = previous; }
+});
+
 test("concurrent recording patches preserve both changes and ordered revisions", async () => {
   const sync = client(); await sync.saveRecording(payload());
   await Promise.all([
@@ -192,6 +214,31 @@ test("autosaves and Finish serialize, and download is a complete portable backup
   assert.equal(exported.examples[0].label, "left");
   assert.equal(exported.examples[0].rawMotionData.length, 1);
   assert.throws(() => recordingFilename("../oops"));
+  sync.destroy();
+});
+
+test("journal label edits and portable backup preserve heading history and missing values", async () => {
+  const rawMotionData = [
+    { time: 1, ax: null, heading: null, headingAccuracy: null },
+    { time: 2, ax: .1, heading: 359.9, headingAccuracy: 3.5, headingAgeMs: 20 },
+    { time: 3, ax: .2, heading: .1, headingAccuracy: 4.2, headingAgeMs: 35 },
+  ];
+  const sync = client();
+  const draft = { ...payload(false), rawMotionData };
+  const saving = sync.saveRecording(draft);
+  // Capture takes a snapshot immediately; later mutable sensor samples must
+  // not rewrite the protected heading history while storage is pending.
+  draft.rawMotionData[1].heading = 180;
+  await saving;
+  await sync.updateRecording("trip_1", { complete: true, label: "left" });
+  const row = await sync.getRecording("trip_1");
+  assert.equal(row.payload.rawMotionData[1].heading, 359.9);
+  const { blob } = await sync.downloadRecording("trip_1");
+  const restored = JSON.parse(await blob.text()).examples[0];
+  assert.deepEqual(restored.rawMotionData, row.payload.rawMotionData);
+  assert.equal(restored.rawMotionData[0].heading, null);
+  assert.equal(restored.rawMotionData[2].headingAgeMs, 35);
+  assert.equal(restored.label, "left");
   sync.destroy();
 });
 

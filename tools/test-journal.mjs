@@ -44,8 +44,22 @@ try {
     try { await store.put({ ...oldRow, id: "abort-trip" }); } catch { aborted = true; }
     finally { IDBObjectStore.prototype.put = nativePut; }
     const absentRaw = await store.get("abort-trip"), absentMeta = await store.getMetadata("abort-trip");
+    // A synchronous second-write failure must abort the first queued write;
+    // IndexedDB would otherwise commit the raw row without its metadata.
+    IDBObjectStore.prototype.put = function(value, ...rest) {
+      if (this.name === "recordingMetadata" && value.id === "throw-trip") throw new Error("Simulated synchronous metadata failure");
+      return nativePut.call(this, value, ...rest);
+    };
+    let synchronousFailure = false;
+    try { await store.put({ ...oldRow, id: "throw-trip" }); } catch { synchronousFailure = true; }
+    finally { IDBObjectStore.prototype.put = nativePut; }
+    const noSynchronousPartialWrite = !(await store.get("throw-trip")) && !(await store.getMetadata("throw-trip"));
+    const closed = store.db;
+    closed.close(); closed.dispatchEvent(new Event("close"));
+    const afterClose = await store.get("legacy");
+    const reopenedAfterClose = store.db !== closed && afterClose.payload.rawMotionData.length === oldRow.payload.rawMotionData.length;
     sync.destroy(); store.db.close();
-    return { migrated: migrated.map(row => ({ ...row, bytes: JSON.stringify(row).length })), recoveredSamples: recovered.payload.rawMotionData.length, meta, rawSamples: raw.payload.rawMotionData.length, aborted, noPartialWrite: !absentRaw && !absentMeta };
+    return { migrated: migrated.map(row => ({ ...row, bytes: JSON.stringify(row).length })), recoveredSamples: recovered.payload.rawMotionData.length, meta, rawSamples: raw.payload.rawMotionData.length, aborted, noPartialWrite: !absentRaw && !absentMeta, synchronousFailure, noSynchronousPartialWrite, reopenedAfterClose };
   });
   assert.equal(result.migrated.length, 1);
   assert.equal(result.migrated[0].sampleCount, 22000);
@@ -56,5 +70,8 @@ try {
   assert.equal(result.rawSamples, 1);
   assert.equal(result.aborted, true);
   assert.equal(result.noPartialWrite, true);
-  console.log("PASS real IndexedDB: legacy migration preserves raw data; metadata stays compact; autosave writes both stores; aborted save leaves no partial write");
+  assert.equal(result.synchronousFailure, true);
+  assert.equal(result.noSynchronousPartialWrite, true);
+  assert.equal(result.reopenedAfterClose, true);
+  console.log("PASS real IndexedDB: migration preserves raw; metadata stays compact; autosave writes both stores; abort and synchronous failures leave no partial write; closed connections reopen");
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

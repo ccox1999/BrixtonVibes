@@ -22,6 +22,7 @@
    ============================================================ */
 
 import { calibrate, replayDisplay, shownAt } from "./fork-engine.js";
+import { summarizeReadings } from './lib/prediction-metrics.mjs';
 import { loadRecordings } from './lib/recordings.mjs';
 
 const LEADS = [30, 24, 20, 16, 12, 10, 8, 6, 4, 2, 0];
@@ -106,11 +107,9 @@ function report(title, rows) {
   console.log(`        a firm call appeared on ${firmLeads.length}/${n} trips` +
     (firmLeads.length ? `, first at a median ${firmLeads[Math.floor(firmLeads.length / 2)].toFixed(0)} s before Stop` : ""));
   for (const lead of [30,12,0]) {
-    const seen=rows.filter(r=>r.at[lead]);
-    const brier=seen.reduce((sum,r)=>sum+(r.at[lead].pLeft-(r.trip.label==='left'?1:0))**2,0)/seen.length;
-    const high=seen.filter(r=>Math.max(r.at[lead].pLeft,1-r.at[lead].pLeft)>=.8);
-    const wrong=high.filter(r=>r.at[lead].prediction!==r.trip.label).length;
-    console.log(`        ${lead}s before Stop: Brier ${brier.toFixed(3)} on ${seen.length} shown; >=80% calls wrong ${wrong}/${high.length}`);
+    const stats = summarizeReadings(rows.map(r => ({ label: r.trip.label, shown: r.at[lead] })));
+    const brier = stats.brier === null ? 'n/a' : stats.brier.toFixed(3);
+    console.log(`        ${lead}s before Stop: Brier ${brier} on ${stats.quantified} quantified (${stats.shown} shown); >=80% calls wrong ${stats.highConfidenceWrong}/${stats.highConfidence}`);
   }
   console.log('        Time-to-Stop checkpoints are evaluation anchors, not measured junction crossing times.');
 }

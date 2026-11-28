@@ -5,8 +5,39 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {roundShown, summarizeReadings} from '../lib/prediction-metrics.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+
+test('direction-only readings contribute to accuracy before and after display rounding', () => {
+  const early = { prediction: 'right', phase: 'early-heading', pLeft: null };
+  const missing = { prediction: 'left' };
+  for (const shown of [early, missing, { ...early, pLeft: -1 }, { ...early, pLeft: NaN }]) {
+    assert.deepEqual(roundShown(shown), shown);
+    const stats = summarizeReadings([{ label: shown.prediction, shown }]);
+    assert.equal(stats.accuracy, 1);
+    assert.equal(stats.shown, 1);
+    assert.equal(stats.quantified, 0);
+    assert.equal(stats.brier, null);
+    assert.equal(stats.ece, null);
+    assert.equal(stats.logLoss, null);
+    assert.equal(stats.highConfidence, 0);
+  }
+  const stats = summarizeReadings([
+    { label: 'right', shown: early },
+    { label: 'right', shown: null },
+    { label: 'left', shown: { prediction: 'right', pLeft: .125 } },
+    { label: 'left', shown: { prediction: 'left', pLeft: 1 } },
+  ]);
+  assert.equal(stats.accuracy, .5);
+  assert.equal(stats.shown, 3);
+  assert.equal(stats.quantified, 2);
+  assert.equal(stats.brier, .875 ** 2 / 2);
+  assert.equal(stats.logLoss, -(Math.log(.125) + Math.log(.9999)) / 2);
+  assert.equal(stats.ece, .875 / 2);
+  assert.equal(stats.highConfidence, 2);
+  assert.equal(stats.highConfidenceWrong, 1);
+});
 
 test('chronological analysis rejects invalid dates before it can report a different validation method',()=>{
   for(const value of [undefined,'not-a-date','2026-02-30','2026-11']) {

@@ -137,9 +137,8 @@ Actual iOS/OneDrive delivery still needs a physical phone test.
 | --- | --- |
 | `fork-engine.js` | Causal branch decision, hold/re-arm state, calibrated confidence, sensor quality |
 | `fork-engine-baseline.js` | Unchanged pre-development comparison |
-| `track-position.js` | Causal movement frames, relative matching, two position hypotheses |
+| `track-position.js` | Causal movement frames and two position hypotheses used internally by the predictor; no map is shown |
 | `track-reference.js` | Generated robust aggregate; no raw journeys |
-| `track-view.js` | Illustrative perspective SVG, markers and uncertainty |
 | `onedrive-sync.js` | Durable recording journal; native-only mode makes no backend calls |
 | `native-save.js` | Prepared file handoff to the iPhone system sheet |
 | `onedrive-worker/` | Optional, inactive backend reference; no deployment required |

@@ -32,7 +32,7 @@
 let mlModules = null;
 async function loadMLModules() {
   if (mlModules) return mlModules;
-  const [features, classifier, trainingSet, rawStore, forkEngine, position, reference, trackView, cloud, nativeSave] = await Promise.all([
+  const [features, classifier, trainingSet, rawStore, forkEngine, position, reference, cloud, nativeSave] = await Promise.all([
     import("./features.js"),
     import("./classifier.js"),
     import("./training-set.js"),
@@ -40,11 +40,10 @@ async function loadMLModules() {
     import("./fork-engine.js"),
     import("./track-position.js"),
     import("./track-reference.js"),
-    import("./track-view.js"),
     import("./onedrive-sync.js"),
     import("./native-save.js"),
   ]);
-  mlModules = { features, classifier, trainingSet, rawStore, forkEngine, position, reference, trackView, cloud, nativeSave };
+  mlModules = { features, classifier, trainingSet, rawStore, forkEngine, position, reference, cloud, nativeSave };
   return mlModules;
 }
 
@@ -122,10 +121,6 @@ async function loadMLModules() {
       forecastDirection: requireElement("forecastDirection"),
       forecastProbability: requireElement("forecastProbability"),
       forecastNote: requireElement("forecastNote"),
-      trackView: requireElement("trackView"),
-      trackProgress: requireElement("trackProgress"),
-      trackUncertainty: requireElement("trackUncertainty"),
-      trackMotion: requireElement("trackMotion"),
       saveStatus: requireElement("saveStatus"),
       cloudStatus: requireElement("cloudStatus"),
       sensorWarning: requireElement("sensorWarning"),
@@ -200,7 +195,6 @@ async function loadMLModules() {
     journalPending: Promise.resolve(),
     tracker: null,
     trackReference: null,
-    trackView: null,
     position: null,
     wakeLock: null,
     wakeLockPending: false,
@@ -645,8 +639,6 @@ async function loadMLModules() {
       clearForecastPodium();
       setForecastStyle('provisional');
       ui.forecastNote.textContent = 'Sensor feed interrupted — position held';
-      ui.trackMotion.textContent = 'Sensors paused';
-      ui.trackUncertainty.textContent = 'Position held · feed interrupted';
       return;
     }
     if (state.forkFedUpTo >= state.data.length) return;
@@ -1083,18 +1075,6 @@ async function loadMLModules() {
   }
 
   function renderPosition() {
-    state.trackView?.render(state.position,state.lastLivePrediction);
-    const p=state.position;
-    if (!Number.isFinite(p?.progress)) {
-      ui.trackProgress.textContent='Learning the movement';
-      ui.trackUncertainty.textContent='No position fix yet';
-    } else {
-      // The estimator deliberately stops short of arrival. Rounding its .98
-      // cap upward must not turn an uncertain movement match into "100%".
-      ui.trackProgress.textContent=`Relative progress ≈ ${Math.min(95,Math.round(p.progress*20)*5)}%`;
-      ui.trackUncertainty.textContent=`Range ${Math.floor(p.lower*20)*5}–${Math.ceil(p.upper*20)*5}%`;
-    }
-    ui.trackMotion.textContent=p?.quality==='limited-sensors'?'Sensors limited':p?.moving?'Moving':state.recording?'Stopped / slow':'Ready';
   }
 
   async function requestWakeLock() {
@@ -1115,7 +1095,6 @@ async function loadMLModules() {
     try {
       const ml=await loadMLModules();
       state.trackReference=ml.reference.TRACK_REFERENCE;
-      state.trackView=new ml.trackView.TrackView(ui.trackView);
       state.nativeSave=new ml.nativeSave.NativeRecordingSave({onStatus:status=>{
         if (status.state==='ready') {
           ui.saveStatus.textContent=state.memoryUnsaved?'Device save failed · save to OneDrive or retry local save':'Saved on this phone · ready for OneDrive';
@@ -1638,7 +1617,6 @@ async function loadMLModules() {
     state.recordingId = crypto.randomUUID();
     state.latestRecordingDurable = false;
     state.position = null;
-    state.trackView?.render(null,null);
     state.tracker = mlModules ? new mlModules.position.TrackPosition(state.trackReference || mlModules.reference.TRACK_REFERENCE) : null;
     state.lastSampleReceivedAt = null;
     state.sync?.setRecording(true);
@@ -1905,7 +1883,6 @@ async function loadMLModules() {
     state.memoryUnsaved = false;
     state.lastLivePrediction = null;
     state.position = null;
-    state.trackView?.render(null,null);
     clearForecastPodium();
     document.getElementById('emergencyDownload')?.remove();
     document.getElementById('retryLocalSave')?.remove();

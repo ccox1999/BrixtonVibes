@@ -16,7 +16,7 @@
       content="A hands-free Victoria line platform forecast from your phone's motion sensors."
     />
     <link rel="manifest" href="manifest.json" />
-    <meta name="theme-color" content="#080e18" />
+    <meta name="theme-color" content="#11110f" />
     <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -28,8 +28,8 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=44" />
-    <script type="module" src="app-bootstrap.js?v=44"></script>
+    <link rel="stylesheet" href="style.css?v=46" />
+    <script type="module" src="app-bootstrap.js?v=46"></script>
   </head>
   <body>
     <noscript
@@ -40,20 +40,14 @@
     <div class="app-shell">
       <main class="app-main">
         <header class="app-header">
-          <div>
-            <h1>Brixton<span>Vibes</span></h1>
-            <p class="subtitle">
-              STOCKWELL <span aria-hidden="true">→</span> BRIXTON
-            </p>
-          </div>
-          <span class="line-badge">VICTORIA · v44</span>
+          <h1>Brixton<span>Vibes</span></h1>
+          <p class="route-label">VICTORIA LINE <span aria-hidden="true">/</span> STOCKWELL &nbsp;→&nbsp; BRIXTON</p>
         </header>
         <section
           id="liveForcastCard"
           class="card forecast-card is-provisional"
           aria-label="Live platform forecast"
         >
-          <p class="eyebrow">MOST LIKELY PLATFORM</p>
           <div class="forecast-reading">
             <span id="forecastDirection">Waiting for motion</span
             ><span id="forecastProbability"></span>
@@ -62,29 +56,9 @@
             Start at Stockwell. Keep the phone still.
           </p>
         </section>
-        <section class="card track-card" aria-label="Relative journey position">
-          <div class="track-header">
-            <span class="eyebrow">JOURNEY POSITION</span
-            ><span id="trackMotion" class="track-motion">Ready</span>
-          </div>
-          <div
-            id="trackView"
-            class="track-view"
-            role="img"
-            aria-label="Schematic route. Position appears when motion is recorded."
-          ></div>
-          <div class="position-caption">
-            <strong id="trackProgress">Waiting for a journey</strong
-            ><span id="trackUncertainty">Position is an estimate</span>
-          </div>
-          <p class="geometry-note">
-            Relative movement, not distance. Track shape and split are
-            illustrative; junction location is unmeasured.
-          </p>
-        </section>
         <section class="card controls-card" aria-label="Recording controls">
           <div class="recording-meta">
-            <span id="sessionState" class="hud-state" role="status">Idle</span
+            <span id="sessionState" class="hud-state" role="status">Ready</span
             ><span
               ><span id="duration">0.0 s</span>
               <span class="meta-divider">·</span>
@@ -135,8 +109,8 @@
             Choose OneDrive in the system sheet, then Save.
           </p>
         </section>
-        <details class="tools-group card" id="toolsGroup">
-          <summary>Recordings &amp; settings · v44</summary>
+        <details class="tools-group" id="toolsGroup">
+            <summary>Recordings &amp; settings</summary>
           <div class="tools-body">
             <div id="trainingStatus" class="training-status-text"></div>
             <button id="checkAccuracyBtn" class="btn btn-outline" disabled>Check 15-second accuracy</button>

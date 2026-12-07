@@ -17,7 +17,7 @@ assert.ok(currentRelease && Number.isInteger(engineVersion), 'Current release an
 const recoveryPage = process.argv[2] || `update.html?release=${currentRelease}`;
 const mount = '/BrixtonVibes/';
 const legacyCommit = '5800ff2';
-const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png' };
+const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png', '.woff2':'font/woff2' };
 const oldFiles = new Map();
 let serving = 'legacy';
 const checks = [], errors = [];
@@ -133,22 +133,22 @@ try {
   await page.waitForFunction(() => motionLab.state.trainSet.count() === 2);
   await page.evaluate(() => motionLab.state.trainSet.save());
   await page.goto(base + recoveryPage);
-  await page.waitForFunction(() => !!document.querySelector('#trackView svg') && !!window.motionLab?.state.sync, null, {timeout:30000});
-  check('Explicit update entry replaces cached v38 UI with the real track view', await page.locator('#trackView svg').isVisible());
+  await page.waitForFunction(() => !!document.querySelector('#forecastDirection') && !!window.motionLab?.state.sync, null, {timeout:30000});
+  check('Explicit update entry opens the redesigned map-free app', await page.locator('#forecastDirection').isVisible() && !await page.locator('#trackView').count());
   check('Migration preserves labelled training metadata and raw samples', await dataStillPresent());
   check('New precache bypasses still-fresh legacy HTTP cache for unversioned modules', await page.evaluate(async expected => (await import('./fork-engine.js')).FORK_ENGINE_VERSION === expected, engineVersion));
   await waitForWorker();
 
   // An idle reload must resolve to the new shell, not the old cache again.
   await page.reload();
-  await page.waitForFunction(() => !!document.querySelector('#trackView svg') && !!window.motionLab?.state.sync, null, {timeout:20000});
-  check('Subsequent normal reload keeps the updated UI', await page.locator('#trackView svg').isVisible());
+  await page.waitForFunction(() => !!document.querySelector('#forecastDirection') && !!window.motionLab?.state.sync, null, {timeout:20000});
+  check('Subsequent normal reload keeps the redesigned UI', await page.locator('#forecastDirection').isVisible() && !await page.locator('#trackView').count());
   check('Normal reload also preserves personal recordings', await dataStillPresent());
 
   const idleInstance = await page.evaluate(() => updateTestPageInstance);
   serving = 'future-idle';
   await requestWorkerUpdate();
-  await page.waitForFunction(previous => window.updateTestPageInstance !== previous && !!document.querySelector('#trackView svg') && !!window.motionLab?.state.sync, idleInstance, {timeout:20000});
+  await page.waitForFunction(previous => window.updateTestPageInstance !== previous && !!document.querySelector('#forecastDirection') && !!window.motionLab?.state.sync, idleInstance, {timeout:20000});
   check('A safe idle worker update automatically opens the coherent new shell', await page.evaluate(previous => updateTestPageInstance !== previous && !motionLab.state.recording, idleInstance));
   check('Automatic idle refresh preserves saved training and raw data', await dataStillPresent());
 
@@ -169,7 +169,7 @@ try {
   check('Finished trip is preserved and update waits for an explicit safe tap', await page.evaluate(previous => updateTestPageInstance === previous && motionLab.state.latestRecordingDurable && !document.querySelector('#updateNotice').classList.contains('hidden'), currentCapture.instance));
   const finishedId = await page.evaluate(() => motionLab.state.recordingId);
   await page.locator('#applyUpdateBtn').click();
-  await page.waitForFunction(previous => window.updateTestPageInstance !== previous && !!document.querySelector('#trackView svg') && !!window.motionLab?.state.sync, currentCapture.instance, {timeout:20000});
+  await page.waitForFunction(previous => window.updateTestPageInstance !== previous && !!document.querySelector('#forecastDirection') && !!window.motionLab?.state.sync, currentCapture.instance, {timeout:20000});
   check('Explicit post-recording update retains the newly completed raw recording', await page.evaluate(async id => {
     const row = await motionLab.state.sync.getRecording(id);
     return row?.complete && row.payload.rawMotionData.length > 0;
@@ -177,8 +177,8 @@ try {
   await waitForWorker();
   await context.setOffline(true);
   await page.reload();
-  await page.waitForFunction(() => !!document.querySelector('#trackView svg') && !!window.motionLab?.state.sync, null, {timeout:20000});
-  check('Updated app and local recording store reopen offline', await page.locator('#trackView svg').isVisible());
+  await page.waitForFunction(() => !!document.querySelector('#forecastDirection') && !!window.motionLab?.state.sync, null, {timeout:20000});
+  check('Updated app and local recording store reopen offline', await page.locator('#forecastDirection').isVisible() && !await page.locator('#trackView').count());
   check('All existing personal recording data still survives offline startup', await dataStillPresent());
   check('No uncaught app errors during old-to-new migration', errors.length === 0);
   await fs.mkdir(path.join(root, 'test-results'), {recursive:true});

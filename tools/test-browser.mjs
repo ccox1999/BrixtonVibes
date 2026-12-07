@@ -19,7 +19,7 @@ const trainingName=process.argv[3] || (recordingName===releaseTest&&hasReleasePa
 const releasePair=recordingName===releaseTest&&trainingName===releaseTraining;
 if (path.basename(trainingName)!==trainingName) throw new Error('A local earlier training export filename is required');
 const out=path.join(root,'test-results'); await fs.mkdir(out,{recursive:true});
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png'};
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.woff2':'font/woff2'};
 const server=http.createServer(async(req,res)=>{try{
   const name=decodeURIComponent(new URL(req.url,'http://local').pathname);
   const target=path.resolve(root,'.'+(name==='/'?'/index.html':name));
@@ -100,6 +100,8 @@ try{
     : /were correct 15 seconds before Finish, .*stayed correct through Finish, and .*were correct at Finish/.test(accuracyReport));
   await page.locator('#toolsGroup').evaluate(el=>{el.open=false;});
   await page.locator('#sensorBtn').click();
+  check('The Cabin Johnston-inspired typeface loads locally',await page.evaluate(async()=>document.fonts.check('16px Cabin')));
+  check('The map is removed and direction remains the primary display',await page.evaluate(()=>!document.querySelector('#trackView')&&!document.querySelector('#trackProgress')&&getComputedStyle(document.querySelector('#forecastDirection')).fontSize!=='13px'));
   check('An unanswered optional compass permission cannot block granted motion recording',await page.locator('#recordBtn').isEnabled());
   await page.locator('#recordBtn').click();
   const start=await page.evaluate(()=>{const s=motionLab.state;cancelAnimationFrame(s.rafId);s.rafId=null;clearInterval(s.journalTimer);s.lastPredictionAt=Infinity;return {recording:s.recording,oneProbability:document.querySelectorAll('#forecastProbability').length,toolsVisible:!!document.querySelector('#toolsGroup').getClientRects().length};});
@@ -112,12 +114,12 @@ try{
     const snapshots=[];let next=1000;
     for(const sample of raw){s.data.push({...sample,time:base+sample.time-first});
       if(sample.time-first>=next){s.lastSampleReceivedAt=performance.now();await motionLab.makeLivePrediction();next+=1000;snapshots.push({t:sample.time-first,p:s.position?.progress,direction:document.querySelector('#forecastDirection').textContent,probability:document.querySelector('#forecastProbability').textContent,firm:s.lastLivePrediction?.firm});}}
-    return {snapshots,position:s.position,view:document.querySelector('#trackView').getAttribute('aria-label'),prediction:s.lastLivePrediction};
+    return {snapshots,position:s.position,mapRemoved:!document.querySelector('#trackView'),prediction:s.lastLivePrediction};
   },raw);
-  check('Historical live replay drives sensor-derived track marker',replay.position.progress>0&&replay.view.includes('Relative movement'));
+  check('Historical live replay still updates journey progress without showing a map',replay.position.progress>0&&replay.mapRemoved);
   check('Live replay produces one platform prediction',/platform/.test(replay.snapshots.at(-1).direction)&&/\d+%/.test(replay.snapshots.at(-1).probability));
   check('Position has broad bounds and no invented junction',replay.position.lower<replay.position.progress&&replay.position.upper>replay.position.progress&&replay.position.junction.progress===null);
-  check('Relative movement never claims 100 percent arrival',!/100%/.test(await page.locator('#trackProgress').textContent()));
+  check('Confidence is visibly secondary to the direction',await page.evaluate(()=>{const direction=getComputedStyle(document.querySelector('#forecastDirection'));const confidence=getComputedStyle(document.querySelector('#forecastProbability'));return Number.parseFloat(confidence.fontSize)<=14&&Number.parseFloat(confidence.fontSize)<Number.parseFloat(direction.fontSize)&&confidence.color==='rgb(155, 152, 143)';}));
   // Accelerated fixture delivered a full journey in one turn. Let the automatic
   // marker animation settle before inspecting its actual final on-track position.
   await page.waitForTimeout(900);

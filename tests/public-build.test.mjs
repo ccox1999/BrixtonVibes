@@ -18,6 +18,10 @@ test('public build removes stale private subfolders and rejects missing app modu
     for (const entry of await fs.readdir(root, { withFileTypes: true })) {
       if (entry.isFile()) await fs.writeFile(path.join(temp, entry.name), 'fixture');
     }
+    await fs.mkdir(path.join(temp, 'fonts'));
+    for (const name of ['Cabin-Latin.woff2', 'OFL.txt']) {
+      await fs.copyFile(path.join(root, 'fonts', name), path.join(temp, 'fonts', name));
+    }
     await fs.writeFile(path.join(temp, 'victoria-training-private.json'), 'private');
     await fs.writeFile(path.join(temp, '.dev.vars'), 'secret');
     const output = path.join(temp, '.onedrive-public');
@@ -27,6 +31,8 @@ test('public build removes stale private subfolders and rejects missing app modu
     assert.equal(success.status, 0, success.stderr);
     const names = await fs.readdir(output);
     assert.ok(names.includes('fork-engine.js'));
+    assert.ok(names.includes('fonts'));
+    assert.ok((await fs.readdir(path.join(output, 'fonts'))).includes('Cabin-Latin.woff2'));
     assert.equal(names.some(name => name.startsWith('victoria-training-')), false);
     assert.equal(names.includes('.dev.vars'), false);
     assert.equal(names.includes('stale-private'), false);

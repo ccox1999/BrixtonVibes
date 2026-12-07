@@ -786,13 +786,13 @@ async function loadMLModules() {
       content.setAttribute('aria-describedby', 'tripLabelPrompt');
 
       content.innerHTML = `
-        <h2 class="modal-title" id="tripLabelTitle">Label This Trip</h2>
-        <p class="modal-subtitle" id="tripLabelPrompt">Which platform did you arrive at?</p>
+        <h2 class="modal-title" id="tripLabelTitle">Which platform?</h2>
+        <p class="modal-subtitle" id="tripLabelPrompt">Your recording is saved on this iPhone. Adding the platform helps improve future predictions.</p>
         <div class="modal-buttons">
-          <button class="btn btn-primary modal-btn" data-answer="left">← LEFT</button>
-          <button class="btn btn-primary modal-btn" data-answer="right">RIGHT →</button>
+          <button class="btn btn-primary modal-btn" data-answer="left">← Left platform</button>
+          <button class="btn btn-primary modal-btn" data-answer="right">Right platform →</button>
         </div>
-        <button class="btn btn-outline modal-btn-full" data-answer="skip">Skip</button>
+        <button class="btn btn-outline modal-btn-full" data-answer="skip">Skip for now</button>
       `;
 
       modal.appendChild(content);
@@ -820,6 +820,9 @@ async function loadMLModules() {
       };
       document.addEventListener('keydown', onKeyDown);
       content.querySelector('[data-answer="skip"]').focus();
+      modal.addEventListener("click", event => {
+        if (event.target === modal) content.querySelector('[data-answer="skip"]').focus();
+      });
 
       content.querySelectorAll("button").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -828,12 +831,6 @@ async function loadMLModules() {
         });
       });
 
-      // Close on background tap
-      modal.addEventListener("click", (e) => {
-        if (e.target === modal) {
-          finish("skip");
-        }
-      });
     });
   }
 
@@ -903,19 +900,13 @@ async function loadMLModules() {
       // invisible auto-export that the user can download or restore later
       await state.trainSet.autoBackup();
 
-      // Update UI
-      const stats = state.trainSet.getStats();
-
       await refreshForkCalibration();
-
-      console.info(
-        `✓ Saved to training set!\n\nTotal: ${stats.totalExamples} examples\nLeft: ${stats.leftCount} | Right: ${stats.rightCount}\n\nBackup saved automatically — download anytime via "⬇️ Backup Data".`
-      );
-
       await updateTrainingStatus();
+      return true;
     } catch (err) {
       console.error("[ML] Save to training set failed:", err);
-      alert(`Failed to save: ${err.message}`);
+      ui.saveStatus.textContent = `Trip saved on this iPhone, but its platform label could not be added: ${err.message}`;
+      return false;
     }
   }
 
@@ -1676,8 +1667,8 @@ async function loadMLModules() {
     }, SENSOR_WATCHDOG_MS);
 
     ui.recordBtn.classList.add("is-recording"); // circle → stop square (CSS)
-    ui.recordBtn.setAttribute("aria-label", "Stop recording");
-    ui.recordBtn.title = "Stop recording";
+    ui.recordBtn.setAttribute("aria-label", "Finish recording");
+    ui.recordBtn.title = "Finish recording";
     ui.sessionState.classList.add("recording"); // pulsing red dot (CSS)
     document.body.classList.add("recording");   // route panning through JS (CSS)
     // Take over scrolling on the main thread so the page still scrolls but the
@@ -1706,6 +1697,8 @@ async function loadMLModules() {
     clearInterval(state.journalTimer);
     ui.recordBtn.disabled = true;
     ui.recordLabel.textContent = 'Saving…';
+    ui.recordBtn.setAttribute("aria-label", "Saving recording");
+    ui.recordBtn.title = "Saving recording";
     state.wakeLock?.release().catch(() => {});
     state.wakeLock = null;
     window.removeEventListener("devicemotion", handleMotion);
@@ -1720,29 +1713,33 @@ async function loadMLModules() {
     }
 
     ui.recordBtn.classList.remove("is-recording"); // stop square → circle (CSS)
-    ui.recordBtn.setAttribute("aria-label", "Start recording");
-    ui.recordBtn.title = "Start recording";
+    ui.recordBtn.setAttribute("aria-label", "Saving recording");
+    ui.recordBtn.title = "Saving recording";
     ui.sessionState.classList.remove("recording");
 
     const hasData = state.data.length > 0;
 
-    // Tapping Stop FREEZES the live call: whatever was on screen the instant
-    // before stays there, untouched. There is deliberately no post-Stop
+    // Tapping Finish freezes the live call: whatever was on screen the instant
+    // before stays there, untouched. There is deliberately no post-Finish
     // verdict — by now the platform is in view, so a better answer would be
     // worthless; the app exists to call it before anyone can see.
     if (hasData && state.lastLivePrediction) {
       ui.forecastNote.textContent = state.lastLivePrediction.firm
-        ? "frozen when you tapped Stop"
-        : "frozen when you tapped Stop (it had not firmed up yet)";
+        ? "Frozen when you finished recording"
+        : "Frozen when you finished recording; the estimate was still tentative";
     } else {
       ui.liveForcastCard.classList.add("hidden");
     }
 
-    setSessionState(hasData ? "Recorded" : "Idle");
+    setSessionState(hasData ? "Recorded" : "No data recorded");
+    if (!hasData) ui.saveStatus.textContent = 'No motion was recorded. Check sensor access, then try again.';
     ui.clearBtn.disabled = !hasData;
 
     // Finish is durable BEFORE the label sheet; Skip still preserves the trip.
-    await protectRecording(true);
+    const savedLocally = await protectRecording(true);
+    ui.recordLabel.textContent = savedLocally ? 'Recorded' : hasData ? 'Needs saving' : 'No data';
+    ui.recordBtn.setAttribute("aria-label", savedLocally ? "Trip saved" : hasData ? "Recording needs saving" : "No motion recorded");
+    ui.recordBtn.title = savedLocally ? "Trip saved" : hasData ? "Recording needs saving" : "No motion recorded";
     state.sync?.setRecording(false);
     if (state.calibrationDeferred) {
       state.calibrationDeferred = false;
@@ -1754,8 +1751,8 @@ async function loadMLModules() {
     updateSessionInfo();
     scheduleRender();
 
-    // Offer to label the recording for training. The modal has its own
-    // Skip button (and tap-outside-to-skip), so no extra confirm needed.
+    // Offer to label the recording for training. Skip is explicit, and the
+    // completed local copy stays safe while the question is open.
     // Retry the training-set load here rather than trusting init(): if it
     // failed at startup (e.g. a transient module-load error), silently
     // never showing the label sheet would throw the trip away.
@@ -1769,9 +1766,10 @@ async function loadMLModules() {
         const label = await showLabelingDialog();
         if (label && label !== "skip") {
           // Also refreshes the fork engine's calibration with the new trip.
-          await labelAndSaveToTrainingSet(label);
+          const labelSaved = await labelAndSaveToTrainingSet(label);
           await state.sync?.updateRecording(state.recordingId, { label }).catch(showCloudError);
           await prepareNativeRecording(state.recordingId).catch(showCloudError);
+          if (!labelSaved) ui.saveStatus.textContent = 'Trip saved on this iPhone. Its label was not added, but the recording is ready to share to OneDrive.';
         }
       }
     }

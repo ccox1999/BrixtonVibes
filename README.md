@@ -60,20 +60,21 @@ limits are in [the prediction study](docs/algorithm-results.md).
 
 1. Open over HTTPS; enable motion sensors before boarding.
 2. At Stockwell, start recording and put the phone down. Keep the app visible.
-   Direction, relative progress, and status update automatically; no swiping or
-   touching is needed during the journey.
-3. Tap **Finish recording** at Brixton. This preserves exactly the prediction
-   already on screen. Raw samples save locally **before** the label sheet.
-4. Label left/right, or skip. Both choices preserve the recording. Tap **Save to
-   OneDrive**, choose OneDrive in the system sheet and confirm the save. Settings
-   provide older recordings, training backups, and unfinished-trip recovery.
+   The platform direction updates automatically, with confidence shown quietly
+   beside it. There is no map or position display.
+3. At Brixton, tap **Finish recording**. The app freezes the reading already on
+   screen and saves the trip on this iPhone before asking anything else.
+4. Optionally choose the left or right platform to improve future predictions,
+   or tap **Skip for now**. Either choice keeps the finished trip. Then tap
+   **Save to OneDrive**, choose OneDrive in the iPhone sheet, and confirm.
+   Settings provide older recordings, backups, and unfinished-trip recovery.
 
 One platform appears at a time. The early compass estimate gives a direction
 with a tentative label. Motion-based probabilities appear in five-point steps.
-New installations show 50% until sufficient real labelled journeys
-are restored or collected; the bundled position reference is separate. Missing sensors or interrupted data suppress a route reading rather
-than invoking the retired classifier. Phone movement remains contamination;
-mathematical orientation invariance cannot remove actual handling.
+New installations show 50% until sufficient real labelled journeys are
+restored or collected. Missing sensors or interrupted data suppress a route
+reading rather than invoking the retired classifier. Phone movement remains
+contamination; mathematical orientation invariance cannot remove actual handling.
 
 The app keeps a recovery draft every five seconds and at visibility changes.
 The former six-minute raw-buffer truncation has been removed. A crash can lose
@@ -86,26 +87,11 @@ phone locks. Screen Wake Lock is requested where supported; it is optional.
 The target is current iOS Safari / home-screen mode (iOS 16.4+ recommended).
 Desktop Edge checks do not replace a physical iPhone test.
 
-## What the track view means
+## What the app shows
 
-The perspective SVG is lightweight and has no interactive camera. Its marker
-uses incoming sensor data matched to an aggregate historical movement profile;
-it is not an elapsed-time animation. Pauses hold progress, and both route
-hypotheses remain possible until a branch prediction firms up.
-
-**Progress is a relative movement fraction, not distance.** Broad intervals
-reflect uncertain alignment. The drawing's curves, scale, and split position are
-illustrative: neither these recordings nor the checked TfL API provide surveyed
-crossover geometry or independent junction times. No kilometres, speed, tunnel
-radii, or geographical coordinates are invented.
-
-Matching modestly improves error against an internal movement-progress proxy
-(3.96 versus 4.08 percentage points across the latest 46 journeys), which cannot establish real physical
-position accuracy. Inserted 30-second stops produce no drift after settling,
-with small boundary effects. [Track methods and results](docs/track-reference.md)
-explain the live estimator. [The inertial path reconstruction study](docs/track-shape-reconstruction.md)
-compares speed-aware gyro/acceleration paths and explains why they are not yet
-used as a physical map.
+The live card keeps the platform direction prominent and confidence deliberately
+small and muted. Finish freezes that exact visible result; the app does not
+replace it with a new answer after the train reaches the station.
 
 ## OneDrive without new accounts, cards, or a laptop
 

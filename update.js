@@ -1,4 +1,4 @@
-import { activateRelease } from "./app-bootstrap.js?v=46";
+import { activateRelease } from "./app-bootstrap.js?v=48";
 const status = document.getElementById("updateStatus");
 const retry = document.getElementById("retryUpdateBtn");
 async function update() {
@@ -7,12 +7,12 @@ async function update() {
     "Downloading the current app. Your saved journeys stay on this device.";
   try {
     if (!navigator.serviceWorker) {
-      location.replace("./?release=46");
+      location.replace("./?release=48");
       return;
     }
     await activateRelease(navigator.serviceWorker);
     status.textContent = "Update ready. Opening the app…";
-    location.replace("./?release=46");
+    location.replace("./?release=48");
   } catch (error) {
     status.textContent = error.message;
     retry.classList.remove("hidden");

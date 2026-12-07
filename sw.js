@@ -1,14 +1,14 @@
 /* One coherent offline app release. Never deletes recording databases or
  * localStorage. Boot/recovery code installs a release before loading the app. */
 "use strict";
-const CACHE_VERSION = "brixtonvibes-v46";
+const CACHE_VERSION = "brixtonvibes-v48";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css",
-  "./style.css?v=46",
-  "./app-bootstrap.js?v=46",
-  "./app.js?v=46",
+  "./style.css?v=48",
+  "./app-bootstrap.js?v=48",
+  "./app.js?v=48",
   "./fonts/Cabin-Latin.woff2",
   "./features.js",
   "./classifier.js",

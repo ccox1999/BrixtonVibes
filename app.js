@@ -191,6 +191,8 @@ async function loadMLModules() {
     selectedModelName: null,  // "knn" | "logreg" — chosen by cross-validation
     sync: null,
     recordingId: null,
+    platformLabel: null,
+    memoryUnsaved: false,
     journalTimer: null,
     journalPending: Promise.resolve(),
     tracker: null,
@@ -633,14 +635,14 @@ async function loadMLModules() {
    */
   async function makeLivePrediction() {
     if (!state.recording || state.predictionPending) return; // Finish freezes the display
-    if (state.data.length < 30) return; // need at least 0.5s of data
-    if (performance.now() - state.lastSampleReceivedAt > SENSOR_WATCHDOG_MS) {
+    if (state.lastSampleReceivedAt !== null && performance.now() - state.lastSampleReceivedAt > SENSOR_WATCHDOG_MS) {
       state.lastLivePrediction = null;
       clearForecastPodium();
       setForecastStyle('provisional');
-      ui.forecastNote.textContent = 'Sensor feed interrupted — position held';
+      ui.forecastNote.textContent = 'Motion readings paused. Keep the app open.';
       return;
     }
+    if (state.data.length < 30) return; // need at least 0.5s of data
     if (state.forkFedUpTo >= state.data.length) return;
 
     state.predictionPending = true;
@@ -672,7 +674,6 @@ async function loadMLModules() {
       // Stop was tapped while this update was in flight. The screen is
       // frozen on what it showed at the tap — never repaint it afterwards.
       if (!state.recording) return;
-      renderPosition();
       if (forkOut?.dataQuality && forkOut.dataQuality !== 'good') {
         ui.sensorWarning.textContent = forkOut.dataQuality === 'warming-up' ? '' : 'Sensor gap or missing readings — waiting for clean evidence.';
       } else if (forkOut?.dataQuality === 'good') ui.sensorWarning.textContent = '';
@@ -683,7 +684,6 @@ async function loadMLModules() {
         // until the reading has refilled with motion (fork-engine.js v5).
         state.lastLivePrediction = null;
         clearForecastPodium();
-        renderPosition();
         setForecastStyle("provisional");
         ui.forecastNote.textContent = forkOut.dataQuality && forkOut.dataQuality !== 'good'
           ? 'Sensor evidence unavailable — rebuilding a clean reading'
@@ -702,7 +702,6 @@ async function loadMLModules() {
           pLeft: forkOut.pLeft, pRight: forkOut.pRight, prediction: forkOut.prediction, source: "fork-engine", phase: forkOut.phase, firm,
         };
         updateForecastPodium(forkOut);
-        renderPosition();
         setForecastStyle(firm ? "firm" : "provisional");
         ui.forecastNote.textContent = firm
           ? forkOut.probabilityReliable ? "Braking — held estimate from past journeys" : "Braking — limited calibration data"
@@ -717,7 +716,6 @@ async function loadMLModules() {
       if (forkOut && forkOut.phase === "waiting") {
         state.lastLivePrediction = null;
         clearForecastPodium();
-        renderPosition();
         ui.forecastNote.textContent = forkOut.armed
           ? "approach — locating the junction…"
           : "waiting for the approach…";
@@ -729,7 +727,6 @@ async function loadMLModules() {
       state.lastLivePrediction = null;
       clearForecastPodium();
       setForecastStyle('provisional');
-      renderPosition();
       ui.forecastNote.textContent = 'No usable route evidence yet';
     } catch (err) {
       console.warn("[ML] Live prediction failed:", err);
@@ -737,7 +734,6 @@ async function loadMLModules() {
         state.lastLivePrediction = null;
         clearForecastPodium();
         setForecastStyle('provisional');
-        renderPosition();
         ui.forecastNote.textContent = 'Sensor reading unavailable — waiting for clean evidence';
       }
     } finally { state.predictionPending = false; }
@@ -745,14 +741,15 @@ async function loadMLModules() {
 
   function updateForecastPodium({ pLeft, pRight, prediction }) {
     const probability = prediction === 'left' ? pLeft : pRight;
-    ui.forecastDirection.textContent = prediction === 'left' ? 'Left platform' : 'Right platform';
+    const direction = prediction === 'left' ? 'Left platform' : 'Right platform';
+    if (ui.forecastDirection.textContent !== direction) ui.forecastDirection.textContent = direction;
     // Five-point steps reflect the small calibration sample; no decimal certainty.
     ui.forecastProbability.textContent = Number.isFinite(probability) ? `${Math.round(probability * 20) * 5}%` : '';
     state.lastDisplayedLeader = prediction;
   }
 
   function clearForecastPodium() {
-    ui.forecastDirection.textContent = 'Awaiting evidence';
+    if (ui.forecastDirection.textContent !== 'Awaiting evidence') ui.forecastDirection.textContent = 'Awaiting evidence';
     ui.forecastProbability.textContent = '';
     state.lastDisplayedLeader = null;
   }
@@ -838,8 +835,7 @@ async function loadMLModules() {
    * Save the current recording to the training set.
    */
   async function labelAndSaveToTrainingSet(label) {
-    if (label === "skip" || !["left", "right"].includes(label)) return;
-
+    let addedExampleId;
     try {
       const ml = await loadMLModules();
       await ensureTrainSet();
@@ -879,7 +875,7 @@ async function loadMLModules() {
         headingAccuracy: s.headingAccuracy ?? null,
       }));
 
-      state.trainSet.add(features, label, {
+      addedExampleId = state.trainSet.add(features, label, {
         recordingId: state.recordingId || ml.trainingSet.generateRecordingId(),
         featureVersion: ml.features.FEATURE_VERSION,
         timestamp: Date.now(),
@@ -896,18 +892,18 @@ async function loadMLModules() {
       // Save to persistent storage
       await state.trainSet.save();
 
-      // Auto-backup (silent): store a copy in localStorage and trigger an
-      // invisible auto-export that the user can download or restore later
-      await state.trainSet.autoBackup();
-
-      await refreshForkCalibration();
-      await updateTrainingStatus();
-      return true;
     } catch (err) {
-      console.error("[ML] Save to training set failed:", err);
-      ui.saveStatus.textContent = `Trip saved on this iPhone, but its platform label could not be added: ${err.message}`;
-      return false;
+      if (err.code === 'RAW_STORAGE_UNAVAILABLE') {
+        return 'The trip and platform are saved. The training backup has no copy of the sensor readings.';
+      }
+      // A failed metadata write leaves the new example in memory. Remove
+      // only that unpublished example so future saves cannot add it silently.
+      if (addedExampleId) state.trainSet.remove(addedExampleId);
+      console.warn("[ML] Could not add this trip to training:", err);
+      return 'The trip and platform are saved. This journey could not be added to training.';
     }
+    await state.trainSet.autoBackup();
+    return '';
   }
 
   // ---------- Local-first preservation and independent position UI --------
@@ -968,7 +964,7 @@ async function loadMLModules() {
     if (!document.getElementById('retryLocalSave')) {
       const retry=document.createElement('button'); retry.id='retryLocalSave'; retry.className='btn';
       retry.textContent='Retry local save';
-      retry.addEventListener('click',()=>protectRecording(!state.recording));
+      retry.addEventListener('click', finishTrip);
       ui.saveStatus.after(retry);
     }
   }
@@ -982,7 +978,7 @@ async function loadMLModules() {
 
   function recordingPayload(complete) {
     return { format: 'brixtonvibes-recording-v1', recordingId: state.recordingId,
-      complete, recordedAt: Math.round(state.epochBase + state.startTime),
+      complete, label: state.platformLabel, recordedAt: Math.round(state.epochBase + state.startTime),
       timestamp: Math.round(state.epochBase + state.startTime),
       sampleCount: state.data.length,
       duration: state.data.length ? (state.data.at(-1).time - state.startTime)/1000 : 0,
@@ -998,14 +994,20 @@ async function loadMLModules() {
       if (!state.sync) throw new Error('Local recording store unavailable');
       await state.sync.saveRecording(payload);
       if (complete) state.latestRecordingDurable = true;
+      if (state.memoryUnsaved) ui.sensorWarning.textContent = '';
       state.memoryUnsaved = false;
       document.getElementById('emergencyDownload')?.remove();
       document.getElementById('retryLocalSave')?.remove();
       ui.saveStatus.style.color = '';
-      if (complete) ui.saveStatus.textContent = 'Saved on this device · preparing OneDrive save';
-      if (complete) await prepareNativeRecording(payload.recordingId).catch(showCloudError);
+      if (complete) ui.saveStatus.textContent = 'Saved on this phone';
+      else if (ui.saveStatus.textContent !== 'Recovery copy saved on this phone') ui.saveStatus.textContent = 'Recovery copy saved on this phone';
       return true;
-    }).catch(error => { state.memoryUnsaved = true; showSaveError(error); return false; });
+    }).catch(error => {
+      if (complete) state.latestRecordingDurable = false;
+      state.memoryUnsaved = true;
+      showSaveError(error);
+      return false;
+    });
     state.journalPending = work;
     return work;
   }
@@ -1065,9 +1067,6 @@ async function loadMLModules() {
     }
   }
 
-  function renderPosition() {
-  }
-
   async function requestWakeLock() {
     if (!state.recording || document.hidden || state.wakeLockPending || (state.wakeLock && !state.wakeLock.released)) return;
     state.wakeLockPending = true;
@@ -1097,7 +1096,9 @@ async function loadMLModules() {
           ui.saveStatus.textContent=state.memoryUnsaved?'Handed to the system · device save still needs retry. Check OneDrive.':'Handed to the system · check OneDrive for upload status. Local copy retained.';
         } else if (status.state==='cancelled') {
           ui.saveOneDriveBtn.disabled=false;
-          ui.saveStatus.textContent='Save cancelled · recording is still on this phone. Tap to try again.';
+          ui.saveStatus.textContent=state.memoryUnsaved
+            ? 'Save cancelled. This recording still needs saving. Keep this page open and retry.'
+            : 'Save cancelled · recording is still on this phone. Tap to try again.';
         }
       }});
       state.sync=new ml.cloud.OneDriveSync({nativeOnly:true,onStatus:status=>{
@@ -1311,7 +1312,8 @@ async function loadMLModules() {
 
     // Live sample rate over the most recent second of data.
     let rateText = "\u2014";
-    if (data.length >= 2) {
+    const feedPaused = state.recording && performance.now() - state.lastSampleReceivedAt > SENSOR_WATCHDOG_MS;
+    if (data.length >= 2 && !feedPaused) {
       const latest = data[data.length - 1].time;
       const i = firstIndexAtOrAfter(data, latest - 1000);
       const n = data.length - i;
@@ -1514,7 +1516,12 @@ async function loadMLModules() {
 
     // Preserve the WHOLE recording, including long signal waits. The previous
     // 20k ring buffer silently discarded the start after about six minutes.
-    state.lastSampleReceivedAt = performance.now();
+    const receivedAt = performance.now();
+    if (state.lastSampleReceivedAt === null || receivedAt - state.lastSampleReceivedAt > SENSOR_WATCHDOG_MS) {
+      setSessionState("Recording…");
+      ui.forecastNote.textContent = 'Reading train motion…';
+    }
+    state.lastSampleReceivedAt = receivedAt;
     scheduleRender(); // idempotent — keeps the loop alive if it ever stopped
   }
 
@@ -1575,8 +1582,7 @@ async function loadMLModules() {
         const response = await motionAsk;
         if (response !== "granted") {
           setPill("denied", "Permission denied");
-          // iOS remembers the denial — explain how to get re-prompted.
-          setSessionState("Denied \u2014 quit Safari and reopen to be asked again");
+          setSessionState("Allow motion access to start a recording.");
           return;
         }
       }
@@ -1595,17 +1601,32 @@ async function loadMLModules() {
       setSessionState(
         err?.name === "NotAllowedError"
           ? "The tap must come directly from you \u2014 try again"
-          : "Error requesting permission \u2014 see console"
+          : "Couldn’t enable motion. Tap Enable sensors to try again."
       );
     }
   });
 
   // ---------- Recording ----------------------------------------------------
 
+  function finishRecordingControls() {
+    ui.recordBtn.disabled = false;
+    ui.clearBtn.disabled = state.data.length === 0;
+    ui.recordLabel.textContent = 'Start recording';
+    // Return focus when the dismissed sheet or disabled Finish button lost it.
+    // Leave the user's focus alone if they moved elsewhere during a long save.
+    if (document.activeElement !== document.body && document.activeElement !== ui.recordBtn) return;
+    const retry = document.getElementById('retryLocalSave');
+    const canShare = !ui.saveOneDriveBtn.disabled && !ui.saveOneDriveBtn.classList.contains('hidden');
+    (retry || (canShare ? ui.saveOneDriveBtn : ui.recordBtn)).focus({preventScroll:true});
+  }
+
   function startRecording() {
     if (state.finishing) return;
+    if (state.nativeSave?.busy) return;
     if (state.memoryUnsaved) { showSaveError(new Error('Download or retry saving the current recording before starting another.')); return; }
+    document.body.classList.remove('trip-ended');
     state.recordingId = crypto.randomUUID();
+    state.platformLabel = null;
     state.latestRecordingDurable = false;
     state.position = null;
     state.tracker = mlModules ? new mlModules.position.TrackPosition(state.trackReference || mlModules.reference.TRACK_REFERENCE) : null;
@@ -1662,13 +1683,12 @@ async function loadMLModules() {
     state.watchdogId = setTimeout(() => {
       state.watchdogId = null;
       if (state.recording && state.data.length === 0) {
-        setSessionState("No motion data \u2014 use a phone over HTTPS");
+        setSessionState("Waiting for sensors");
+        ui.forecastNote.textContent = 'No motion readings yet. Keep the app open.';
       }
     }, SENSOR_WATCHDOG_MS);
 
     ui.recordBtn.classList.add("is-recording"); // circle → stop square (CSS)
-    ui.recordBtn.setAttribute("aria-label", "Finish recording");
-    ui.recordBtn.title = "Finish recording";
     ui.sessionState.classList.add("recording"); // pulsing red dot (CSS)
     document.body.classList.add("recording");   // route panning through JS (CSS)
     // Take over scrolling on the main thread so the page still scrolls but the
@@ -1691,14 +1711,11 @@ async function loadMLModules() {
 
   async function stopRecording() {
     if (state.finishing) return;
-    state.finishing = true;
     state.recording = false;
     state.nativeSave?.setRecording(false);
     clearInterval(state.journalTimer);
     ui.recordBtn.disabled = true;
     ui.recordLabel.textContent = 'Saving…';
-    ui.recordBtn.setAttribute("aria-label", "Saving recording");
-    ui.recordBtn.title = "Saving recording";
     state.wakeLock?.release().catch(() => {});
     state.wakeLock = null;
     window.removeEventListener("devicemotion", handleMotion);
@@ -1713,11 +1730,10 @@ async function loadMLModules() {
     }
 
     ui.recordBtn.classList.remove("is-recording"); // stop square → circle (CSS)
-    ui.recordBtn.setAttribute("aria-label", "Saving recording");
-    ui.recordBtn.title = "Saving recording";
     ui.sessionState.classList.remove("recording");
 
     const hasData = state.data.length > 0;
+    document.body.classList.toggle('trip-ended', hasData);
 
     // Tapping Finish freezes the live call: whatever was on screen the instant
     // before stays there, untouched. There is deliberately no post-Finish
@@ -1728,57 +1744,65 @@ async function loadMLModules() {
         ? "Frozen when you finished recording"
         : "Frozen when you finished recording; the estimate was still tentative";
     } else {
-      ui.liveForcastCard.classList.add("hidden");
+      ui.liveForcastCard.classList.remove("hidden");
+      clearForecastPodium();
+      ui.forecastDirection.textContent = hasData ? 'No platform estimate' : 'No motion recorded';
+      ui.forecastNote.textContent = hasData
+        ? 'Recording finished before a platform estimate was available.'
+        : 'Check sensor access, then start a new recording.';
+      setForecastStyle('provisional');
     }
 
     setSessionState(hasData ? "Recorded" : "No data recorded");
     if (!hasData) ui.saveStatus.textContent = 'No motion was recorded. Check sensor access, then try again.';
-    ui.clearBtn.disabled = !hasData;
+    ui.clearBtn.disabled = true;
 
-    // Finish is durable BEFORE the label sheet; Skip still preserves the trip.
-    const savedLocally = await protectRecording(true);
-    ui.recordLabel.textContent = savedLocally ? 'Recorded' : hasData ? 'Needs saving' : 'No data';
-    ui.recordBtn.setAttribute("aria-label", savedLocally ? "Trip saved" : hasData ? "Recording needs saving" : "No motion recorded");
-    ui.recordBtn.title = savedLocally ? "Trip saved" : hasData ? "Recording needs saving" : "No motion recorded";
     state.sync?.setRecording(false);
-    if (state.calibrationDeferred) {
-      state.calibrationDeferred = false;
-      await refreshForkCalibration();
-    }
-    await updateTrainingStatus();
-
     hapticTick(8);
     updateSessionInfo();
     scheduleRender();
+    await finishTrip();
+  }
 
-    // Offer to label the recording for training. Skip is explicit, and the
-    // completed local copy stays safe while the question is open.
-    // Retry the training-set load here rather than trusting init(): if it
-    // failed at startup (e.g. a transient module-load error), silently
-    // never showing the label sheet would throw the trip away.
-    if (hasData) {
-      try {
-        await ensureTrainSet();
-      } catch (err) {
-        console.warn("[ML] Training set unavailable; cannot offer labeling:", err);
-      }
-      if (state.trainSet) {
-        const label = await showLabelingDialog();
-        if (label && label !== "skip") {
-          // Also refreshes the fork engine's calibration with the new trip.
-          const labelSaved = await labelAndSaveToTrainingSet(label);
-          await state.sync?.updateRecording(state.recordingId, { label }).catch(showCloudError);
-          await prepareNativeRecording(state.recordingId).catch(showCloudError);
-          if (!labelSaved) ui.saveStatus.textContent = 'Trip saved on this iPhone. Its label was not added, but the recording is ready to share to OneDrive.';
+  async function finishTrip() {
+    if (state.recording || state.finishing) return;
+    state.finishing = true;
+    ui.recordBtn.disabled = true;
+    ui.recordLabel.textContent = 'Saving…';
+    let trainingMessage = '';
+    try {
+      if (state.data.length) {
+        // The platform question can truthfully confirm a saved trip only
+        // after the complete recording has reached device storage.
+        if (!await protectRecording(true)) return;
+        ui.recordLabel.textContent = 'Recorded';
+        if (!state.platformLabel) {
+          const label = await showLabelingDialog();
+          if (label !== 'skip') {
+            state.platformLabel = label;
+            // Retain the choice in memory if this second write fails.
+            // Retry then saves the chosen platform with the same trip.
+            if (!await protectRecording(true)) return;
+          }
         }
+        if (state.platformLabel) trainingMessage = await labelAndSaveToTrainingSet(state.platformLabel);
+        await prepareNativeRecording(state.recordingId);
       }
+      if (state.calibrationDeferred || state.platformLabel) {
+        state.calibrationDeferred = false;
+        await refreshForkCalibration();
+      }
+      await updateTrainingStatus();
+      if (trainingMessage) ui.saveStatus.textContent = trainingMessage;
+    } catch (error) {
+      showCloudError(error);
+    } finally {
+      state.finishing = false;
+      ui.saveOneDriveBtn.disabled = state.memoryUnsaved || !state.nativeSave?.supported();
+      finishRecordingControls();
+      await renderLocalRecordings().catch(showCloudError);
+      window.dispatchEvent(new Event('brixton:idle'));
     }
-    state.finishing = false;
-    ui.recordBtn.disabled = false;
-    ui.recordLabel.textContent = 'Start recording';
-    ui.saveOneDriveBtn.disabled=!state.nativeSave?.supported();
-    await renderLocalRecordings().catch(showCloudError);
-    window.dispatchEvent(new Event('brixton:idle'));
   }
 
   ui.recordBtn.addEventListener("click", () => {
@@ -1859,17 +1883,19 @@ async function loadMLModules() {
     const isCollapsed = ui.recordingsList.classList.contains("hidden");
     if (isCollapsed) {
       ui.recordingsList.classList.remove("hidden");
-      ui.toggleHistoryBtn.textContent = "−";
+      ui.toggleHistoryBtn.textContent = "Hide list";
     } else {
       ui.recordingsList.classList.add("hidden");
-      ui.toggleHistoryBtn.textContent = "+";
+      ui.toggleHistoryBtn.textContent = "Show list";
     }
+    ui.toggleHistoryBtn.setAttribute('aria-expanded', String(isCollapsed));
   });
 
 
   // ---------- Clear --------------------------------------------------------
 
   ui.clearBtn.addEventListener("click", () => {
+    if (state.recording || state.finishing || state.nativeSave?.busy) return;
     const message = state.memoryUnsaved
       ? 'This recording has NOT been saved. Discard its only remaining copy?'
       : 'Clear the current screen? Saved recordings will remain on this device.';
@@ -1879,9 +1905,15 @@ async function loadMLModules() {
 
     state.data = [];
     state.memoryUnsaved = false;
+    state.platformLabel = null;
     state.lastLivePrediction = null;
     state.position = null;
     clearForecastPodium();
+    document.body.classList.remove('trip-ended');
+    ui.liveForcastCard.classList.remove('hidden');
+    ui.forecastDirection.textContent = 'Ready at Stockwell';
+    ui.forecastNote.textContent = 'Start recording before the train leaves.';
+    setForecastStyle('provisional');
     document.getElementById('emergencyDownload')?.remove();
     document.getElementById('retryLocalSave')?.remove();
     state.startTime = null;

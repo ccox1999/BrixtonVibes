@@ -136,7 +136,7 @@ Existing storage names `victoria-line-training-set` and `motion-lab-raw` remain
 unchanged. The independent journal uses `brixtonvibes-recording-outbox`.
 
 If an older installation still shows the chart dashboard, open
-[`update.html?release=44`](https://ccox1999.github.io/BrixtonVibes/update.html?release=44)
+[`update.html`](https://ccox1999.github.io/BrixtonVibes/update.html)
 while not recording. It installs the current app files and reopens the app;
 it never clears saved recordings, labels, localStorage or IndexedDB.
 

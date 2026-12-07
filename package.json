@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs onedrive-sync.test.mjs",
     "test:browser": "node tools/test-browser.mjs",
+    "test:safari": "node tools/test-safari-ui.mjs",
     "test:update": "node tools/test-update.mjs",
     "test:journal": "node tools/test-journal.mjs",
     "verify": "node tools/verify.mjs",

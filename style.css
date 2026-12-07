@@ -76,7 +76,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
 }
 #forecastDirection { max-width: 100%; }
 #forecastProbability {
-  color: #9b988f; font: 400 13px/1.2 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #9b988f; font: 400 13px/1.2 "Cabin", -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: .1px; white-space: nowrap;
 }
 .forecast-note {
@@ -105,7 +105,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
 .record-btn {
   width: 100%; min-height: 58px; display: flex; align-items: center; justify-content: center;
   gap: 10px; border-radius: 4px; background: var(--accent); border: 1px solid var(--accent);
-  color: #f6f7fb; font-weight: 680; font-size: 15px; transition: background-color .15s, transform .15s;
+  color: #061923; font-weight: 680; font-size: 15px; transition: background-color .15s, transform .15s;
 }
 .record-btn:active { transform: scale(.985); }
 .record-icon { width: 13px; height: 13px; background: #253c70; border-radius: 50%; }
@@ -113,6 +113,9 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
 .record-btn.is-recording .record-icon { border-radius: 2px; background: var(--accent); }
 .handsfree-note { margin: 12px 0 0; text-align: center; color: #aaa79f; font-size: 12px; }
 .save-status { margin: 12px 0 0; color: #b0b9a9; font-size: 12px; line-height: 1.45; }
+.save-status:empty { display: none; }
+.controls-card > .record-btn { margin-top: 12px; }
+.elapsed { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sensor-warning { margin: 8px 0 0; color: #f3c969; font-size: 12px; line-height: 1.4; }
 .sensor-warning:empty { display: none; }
 .btn, .icon-btn {
@@ -121,10 +124,12 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
   color: var(--text-main); font-size: 12px; cursor: pointer;
 }
 .btn-outline { background: transparent; border-color: #625f57; }
-.btn-primary { background: var(--accent); color: #f6f7fb; border-color: var(--accent); }
+.btn-primary { background: var(--accent); color: #061923; border-color: var(--accent); }
 .btn-small { min-height: 44px; padding: 8px 13px; }
 .tools-group { margin-top: 28px; padding: 15px 1px 0; border: 0; border-top: 1px solid #34332e; border-radius: 0; background: transparent; }
 .tools-group > summary { min-height: 44px; display: flex; align-items: center; color: #aaa79f; font-size: 13px; cursor: pointer; }
+.tools-group > summary::after { content: "+"; margin-left: auto; font-size: 20px; }
+.tools-group[open] > summary::after { content: "−"; }
 .tools-body { display: flex; flex-direction: column; gap: 12px; padding-top: 15px; }
 .controls-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .diagnostic-note, .training-status-text { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
@@ -133,6 +138,8 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
 .local-recordings { display: grid; gap: 8px; }
 .local-recording { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .local-recording span { flex: 1; }
+.local-recording { flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.local-recording > span { min-width: 110px; }
 .chart-card h2 { font-size: 12px; }
 .chart-canvas { display: block; width: 100%; height: 100px; }
 .history-card { margin-top: 16px; }
@@ -149,18 +156,28 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
 }
 body.recording .update-notice { display: none !important; }
 body.recording { overflow: hidden; touch-action: none; }
-body.recording .app-shell { min-height: 100dvh; display: flex; flex-direction: column; padding-top: max(25px, calc(env(safe-area-inset-top) + 13px)); }
+body.recording .app-shell { height: 100dvh; display: flex; flex-direction: column; padding-top: max(25px, calc(env(safe-area-inset-top) + 13px)); }
 body.recording .app-main { flex: 1; min-height: 0; }
 body.recording .app-header { padding-bottom: 22px; }
 body.recording .forecast-card { flex: 1; min-height: 165px; margin-bottom: 20px; }
 body.recording .controls-card { flex: none; }
 body.recording .tools-group, body.recording .history-card, body.recording .permission-row { display: none !important; }
+body.recording .controls-card { display: flex; flex-direction: column; }
+body.recording .recording-meta { order: 0; }
+body.recording .record-btn { order: 1; margin-top: 0; }
+body.recording .handsfree-note { order: 2; }
+body.recording .save-status { order: 3; }
+body.recording .sensor-warning { order: 4; }
+body.trip-ended .permission-row, body.trip-ended .handsfree-note { display: none; }
+body.trip-ended .save-onedrive-btn { background: var(--accent); border-color: var(--accent); color: #061923; font-size: 15px; }
+body.trip-ended .record-btn { background: transparent; border-color: var(--line); color: var(--text-main); min-height: 44px; font-weight: 500; }
+body.trip-ended .record-icon { display: none; }
 .modal-overlay {
   position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center;
   padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom));
   background: #0c0c0bcc;
 }
-.modal-content { width: 100%; max-width: 440px; padding: 24px; background: var(--surface); border: 1px solid #4a4841; border-radius: 14px; box-shadow: 0 -20px 60px #0006; }
+.modal-content { width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; padding: 24px; background: var(--surface); border: 1px solid #4a4841; border-radius: 14px; box-shadow: 0 -20px 60px #0006; }
 .modal-title { font-size: 23px; margin: 0 0 8px; }
 .modal-subtitle { color: var(--text-muted); font-size: 14px; line-height: 1.5; }
 .modal-buttons { display: flex; gap: 12px; margin: 22px 0 12px; }
@@ -179,4 +196,8 @@ body.recording .tools-group, body.recording .history-card, body.recording .permi
 @media (max-width: 350px) {
   .app-shell { padding-left: max(18px, env(safe-area-inset-left)); padding-right: max(18px, env(safe-area-inset-right)); }
   .forecast-card { margin-left: 0; margin-right: 0; padding: 22px; }
+}
+@media (max-height: 450px) {
+  body.recording { overflow-y: auto; touch-action: pan-y; }
+  body.recording .app-shell { height: auto; }
 }

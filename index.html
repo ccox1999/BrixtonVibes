@@ -28,8 +28,8 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=48" />
-    <script type="module" src="app-bootstrap.js?v=48"></script>
+    <link rel="stylesheet" href="style.css?v=49" />
+    <script type="module" src="app-bootstrap.js?v=49"></script>
   </head>
   <body>
     <noscript
@@ -49,20 +49,17 @@
           aria-label="Live platform forecast"
         >
           <div class="forecast-reading">
-            <span id="forecastDirection">Waiting for motion</span
+            <span id="forecastDirection" role="status" aria-atomic="true">Ready at Stockwell</span
             ><span id="forecastProbability"></span>
           </div>
           <p id="forecastNote" class="forecast-note">
-            Start at Stockwell. Keep the phone still.
+            Start recording before the train leaves.
           </p>
         </section>
         <section class="card controls-card" aria-label="Recording controls">
           <div class="recording-meta">
             <span id="sessionState" class="hud-state" role="status">Ready</span
-            ><span
-              ><span id="duration">0.0 s</span>
-              <span class="meta-divider">·</span>
-              <span id="sampleRate">—</span></span
+            ><span class="elapsed" id="duration">0.0 s</span
             >
           </div>
           <div class="permission-row">
@@ -75,27 +72,12 @@
               Enable sensors
             </button>
           </div>
-          <button
-            type="button"
-            id="recordBtn"
-            class="record-btn"
-            disabled
-            aria-label="Start recording"
-          >
-            <span class="record-icon" aria-hidden="true"></span
-            ><span id="recordLabel">Start recording</span>
-          </button>
-          <p class="handsfree-note" id="handsfreeNote">
-            Set the phone down. Everything updates automatically.
-          </p>
           <p
             id="saveStatus"
             class="save-status"
             role="status"
             aria-live="polite"
-          >
-            Recordings stay on this device first.
-          </p>
+          ></p>
           <p id="sensorWarning" class="sensor-warning" role="status"></p>
           <button
             id="saveOneDriveBtn"
@@ -108,9 +90,14 @@
           <p id="saveOneDriveHelp" class="save-help hidden">
             Choose OneDrive in the system sheet, then Save.
           </p>
+          <button type="button" id="recordBtn" class="record-btn" disabled>
+            <span class="record-icon" aria-hidden="true"></span
+            ><span id="recordLabel">Start recording</span>
+          </button>
+          <p class="handsfree-note" id="handsfreeNote">Keep the app open and the phone still.</p>
         </section>
         <details class="tools-group" id="toolsGroup">
-            <summary>Recordings &amp; settings</summary>
+          <summary>Recordings &amp; settings</summary>
           <div class="tools-body">
             <div id="trainingStatus" class="training-status-text"></div>
             <button id="checkAccuracyBtn" class="btn btn-outline" disabled>Check 15-second accuracy</button>
@@ -141,7 +128,7 @@
               </button>
             </div>
             <p class="diagnostic-note">
-              Samples: <span id="sampleCount">0</span>. Keep this app visible
+              Samples: <span id="sampleCount">0</span> · <span id="sampleRate">—</span>. Keep this app visible
               and the phone still while recording. iOS can stop sensors when the
               screen locks.
             </p>
@@ -156,16 +143,16 @@
                 <canvas id="gyroChart" class="chart-canvas"></canvas>
               </section>
             </details>
+            <section class="history-card hidden" aria-label="Training journeys">
+              <div class="history-header">
+                <h2>Training journeys</h2>
+                <button id="toggleHistoryBtn" class="btn btn-small" aria-expanded="true" aria-controls="recordingsList">Hide list</button>
+              </div>
+              <div id="recordingsList" class="recordings-list"></div>
+            </section>
           </div>
         </details>
       </main>
-      <section class="card history-card hidden" aria-label="Training journeys">
-        <div class="history-header">
-          <h2>Training journeys</h2>
-          <button id="toggleHistoryBtn" class="btn btn-small">−</button>
-        </div>
-        <div id="recordingsList" class="recordings-list"></div>
-      </section>
     </div>
     <div id="updateNotice" class="update-notice hidden" role="status">
       <span>An app update is ready. Your recording is saved.</span>

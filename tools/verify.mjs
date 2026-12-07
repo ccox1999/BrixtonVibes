@@ -11,6 +11,7 @@ const tests = readdirSync(path.join(root, 'tests')).filter(name => name.endsWith
 const checks = [
   ['Unit and backend checks', ['--test', ...tests, 'onedrive-sync.test.mjs']],
   ['Mobile app, replay, recovery and offline checks', ['tools/test-browser.mjs']],
+  ['Safari recording, failure recovery and iPhone layout', ['tools/test-safari-ui.mjs']],
   ['Real IndexedDB migration and atomic writes', ['tools/test-journal.mjs']],
   ['Existing-installation update checks', ['tools/test-update.mjs']],
   ['Public asset build', ['onedrive-worker/build-assets.mjs']],

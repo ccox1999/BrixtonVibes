@@ -109,7 +109,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #f3c969; outlin
 }
 .record-btn:active { transform: scale(.985); }
 .record-icon { width: 13px; height: 13px; background: #253c70; border-radius: 50%; }
-.record-btn.is-recording { background: #211917; color: #fae7e1; border-color: #7f463c; }
+.record-btn.is-recording { background: #151a1c; color: #d9f0fb; border-color: #136b91; }
 .record-btn.is-recording .record-icon { border-radius: 2px; background: var(--accent); }
 .handsfree-note { margin: 12px 0 0; text-align: center; color: #aaa79f; font-size: 12px; }
 .save-status { margin: 12px 0 0; color: #b0b9a9; font-size: 12px; line-height: 1.45; }

@@ -116,6 +116,7 @@ async function loadMLModules() {
       duration: requireElement("duration"),
       accelCanvas: requireElement("accelChart"),
       gyroCanvas: requireElement("gyroChart"),
+      motionVisual: requireElement("motionVisual"),
       trainingStatus: requireElement("trainingStatus"),
       checkAccuracyBtn: requireElement("checkAccuracyBtn"),
       accuracyReport: requireElement("accuracyReport"),
@@ -686,6 +687,13 @@ async function loadMLModules() {
         return;
       }
       if (forkOut && forkOut.phase !== "waiting") {
+        const probability = forkOut.prediction === 'left' ? forkOut.pLeft : forkOut.pRight;
+        if (!Number.isFinite(probability)) {
+          state.lastLivePrediction = { pLeft: forkOut.pLeft, pRight: forkOut.pRight, prediction: forkOut.prediction, source: "fork-engine", phase: forkOut.phase, firm: false };
+          clearForecastPodium();
+          ui.forecastNote.textContent = '';
+          return;
+        }
         // "firm" is the call frozen as the final braking began; everything
         // before it is the rolling reading, honestly near chance until the
         // junction has been crossed, and styled as provisional.
@@ -1176,6 +1184,7 @@ async function loadMLModules() {
     state.rafId = null;
 
     try {
+      renderMotionVisual(now);
       renderChart(accelCtx, ACCEL_CHART);
       renderChart(gyroCtx, GYRO_CHART);
     } catch (err) {
@@ -1196,6 +1205,45 @@ async function loadMLModules() {
     }
 
     if (state.recording) scheduleRender();
+  }
+
+  // Three recent acceleration channels, drawn from the actual sensor samples.
+  // A missing or paused feed is left blank instead of animating invented motion.
+  function renderMotionVisual(now) {
+    const canvas = ui.motionVisual;
+    if (!state.recording || !canvas.clientWidth || !canvas.clientHeight) return;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (state.lastSampleReceivedAt === null || now - state.lastSampleReceivedAt > SENSOR_WATCHDOG_MS) return;
+    const samples = state.data;
+    if (samples.length < 2) return;
+    const end = samples.at(-1).time, start = end - 4000;
+    const first = firstIndexAtOrAfter(samples, start);
+    for (const [key, color, lane] of [['ax','#63d8ff',-.16], ['ay','#039be5',0], ['az','#2457a5',.16]]) {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      let previous = null;
+      for (let i = first; i < samples.length; i++) {
+        const sample = samples[i], value = sample[key];
+        if (!Number.isFinite(value)) { previous = null; continue; }
+        const x = (sample.time - start) / 4000 * width;
+        const y = height * (.5 + lane) - Math.max(-1, Math.min(1, value / .35)) * height * .12;
+        if (!previous || sample.time - previous.time > SENSOR_GAP_MS) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        previous = sample;
+      }
+      ctx.stroke();
+    }
   }
 
   function renderChart(ctx, chart) {
@@ -1648,7 +1696,7 @@ async function loadMLModules() {
     // before stays there, untouched. There is deliberately no post-Finish
     // verdict — by now the platform is in view, so a better answer would be
     // worthless; the app exists to call it before anyone can see.
-    if (hasData && state.lastLivePrediction) {
+    if (hasData && state.lastLivePrediction && ui.forecastProbability.textContent) {
       ui.lineName.textContent = 'Prediction';
       ui.forecastNote.textContent = state.lastLivePrediction.firm ? '' : 'Early estimate';
     } else {

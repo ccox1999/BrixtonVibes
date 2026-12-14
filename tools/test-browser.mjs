@@ -201,13 +201,13 @@ try{
     }
     const early=holdoutReplays.flatMap(r=>r.snapshots.filter(s=>s.phase==='early-heading'));
     check('Unseen journey prefixes genuinely activate the new early compass display',early.length>0);
-    check('Every early compass display marks the estimate as tentative without a percentage or firm styling',early.every(s=>s.probability===''&&!s.firm&&s.note==='Early estimate'&&/^(Left|Right)$/.test(s.direction)));
+    check('Early compass readings without confidence do not display a direction',early.every(s=>s.probability===''&&!s.firm&&s.direction==='Brixton'));
     const earlyJourney=holdoutReplays.find(r=>r.snapshots.filter(s=>s.t<=r.duration-15000).at(-1)?.phase==='early-heading')||holdoutReplays.find(r=>r.snapshots.some(s=>s.phase==='early-heading'));
     const earlyFrame=earlyJourney.snapshots.filter(s=>s.phase==='early-heading'&&s.t<=earlyJourney.duration-15000).at(-1)||earlyJourney.snapshots.find(s=>s.phase==='early-heading');
     const earlyRaw=holdout.find(e=>e.id===earlyJourney.id).rawMotionData;
     await page.locator('#recordBtn').click();
     const earlyPrefix=await replayJourney(page,earlyRaw.filter(s=>s.time-earlyRaw[0].time<=earlyFrame.t));
-    check('A real in-progress journey displays the early compass estimate before Finish',earlyPrefix.snapshots.at(-1).phase==='early-heading'&&earlyPrefix.snapshots.at(-1).probability==='');
+    check('A real early compass estimate remains undisplayed without confidence',earlyPrefix.snapshots.at(-1).phase==='early-heading'&&earlyPrefix.snapshots.at(-1).probability===''&&earlyPrefix.snapshots.at(-1).direction==='Brixton');
     // The accelerated replay pauses animation while feeding the prefix. Use
     // the app's normal visible-page path to resume counters before capture.
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
@@ -218,7 +218,7 @@ try{
     }
     await page.setViewportSize(iphone15Pro);
     await finishWithoutLabel(page);
-    check('Finish also preserves a tentative early direction without inventing a probability',await page.locator('#forecastDirection').textContent()===earlyPrefix.snapshots.at(-1).direction&&await page.locator('#forecastProbability').textContent()==='');
+    check('Finish reports no estimate when confidence was unavailable',await page.locator('#forecastDirection').textContent()==='No estimate'&&await page.locator('#forecastProbability').textContent()==='');
     // Remove only compass data from a real unseen journey. The browser must
     // retain the original motion-based path instead of inventing an early cue.
     await page.locator('#recordBtn').click();
@@ -392,7 +392,7 @@ try{
   // Cache installed shell, then prove full offline reload initializes modules.
   await page.evaluate(async()=>{await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline shell did not install')),15000))]);});
   await page.context().setOffline(true);await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
-  check('The illustrated poster reopens offline',await page.locator('.poster').evaluate(el=>el.naturalWidth>0));
+  check('The motion visualisation is available offline',await page.locator('#motionVisual').count()===1);
   check('Offline app-shell reload initializes local recording store',await page.evaluate(()=>!!motionLab.state.sync));
   await fs.writeFile(path.join(out,'browser-results.json'),JSON.stringify({checks,errors,replay,
     cohort:{trainingExport:trainingName,evaluationExport:recordingName,trainingCount:seed.length,unseenCount:holdout.length},accuracyReport,holdoutReplays},null,2));

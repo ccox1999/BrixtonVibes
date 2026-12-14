@@ -140,14 +140,11 @@ body:not(.recording, .trip-ended) .recording-meta, .recording #openTools { displ
 }
 /* Keep the welcome screen quiet while retaining the live direction graphic. */
 body:not(.recording):not(.trip-ended) .art { display: none; }
-.poster, .arrow { display: block; width: 100%; height: 100%; }
-.poster {
-  object-fit: cover;
-  mask-image: linear-gradient(transparent, black 14% 84%, transparent);
-}
+.motion-visual, .arrow { display: block; width: 100%; height: 100%; }
+.motion-visual { mask-image: linear-gradient(90deg, transparent, black 12% 88%, transparent); }
 .recording .forecast:has(#forecastNote:not(:empty)):not([data-side]) .art { height: min(38dvh, 84vw); }
 .arrow { display: none; color: var(--blue); }
-.forecast[data-side] .poster { display: none; }
+.forecast[data-side] .motion-visual { display: none; }
 .forecast[data-side] .art { height: min(36dvh, 75vw, 375px); }
 .forecast[data-side] .arrow { display: block; animation: arrive .28s ease-out; }
 .forecast[data-side="left"] .arrow { transform: scaleX(-1); }
@@ -195,7 +192,8 @@ body:not(.recording):not(.trip-ended) .art { display: none; }
 .trip-ended .record-icon, .actions:has(#retryLocalSave) #recordBtn { display: none; }
 .trip-ended .art { height: min(31dvh, 68vw, 320px); }
 .trip-ended .forecast[data-side] .art { height: min(29dvh, 68vw, 320px); }
-.trip-ended .poster { object-fit: cover; }
+.trip-ended .motion-visual { display: none; }
+.trip-ended .forecast:not([data-side]) .art { display: none; }
 .trip-ended:has(#retryLocalSave) .art { display: none; }
 #retryLocalSave { background: var(--blue); color: var(--ink); min-height: 56px; font-size: 18px; }
 #emergencyDownload { min-height: 52px; }
@@ -327,9 +325,6 @@ details[open] { padding-bottom: 16px; }
   .app-header { gap: 8px; }
   .modal-btn { padding-inline: 8px; }
 }
-@media (min-width: 561px) and (orientation: portrait) {
-  .poster { mask-image: linear-gradient(90deg, transparent, black 10% 90%, transparent); }
-}
 @media (orientation: landscape) and (min-width: 700px) {
   .app-shell {
     max-width: 1440px;
@@ -352,11 +347,6 @@ details[open] { padding-bottom: 16px; }
     height: min(72dvh, 46vw, 620px);
     margin: 0;
   }
-  .poster, .trip-ended .poster {
-    object-fit: cover;
-    mask-image: linear-gradient(90deg, transparent, black 12% 87%, transparent), linear-gradient(transparent, black 12% 87%, transparent);
-    mask-composite: intersect;
-  }
   .art { max-width: 82dvh; width: 100%; justify-self: center; }
   .trip-ended:has(#retryLocalSave) .art { display: block; }
   dialog, .modal-content { margin: auto; border-radius: 26px; }
@@ -371,7 +361,7 @@ details[open] { padding-bottom: 16px; }
   .app-shell { height: 100dvh; }
   .app-header, .actions, .destination { flex: none; }
   .art { min-height: 95px; }
-  .poster, .arrow { position: absolute; inset: 0; }
+  .motion-visual, .arrow { position: absolute; inset: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

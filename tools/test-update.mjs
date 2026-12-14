@@ -17,7 +17,7 @@ assert.ok(currentRelease && Number.isInteger(engineVersion), 'Current release an
 const recoveryPage = process.argv[2] || `update.html?release=${currentRelease}`;
 const mount = '/BrixtonVibes/';
 const legacyCommit = '5800ff2';
-const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png', '.woff2':'font/woff2' };
+const types = { '.svg':'image/svg+xml', '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png', '.woff2':'font/woff2' };
 const oldFiles = new Map();
 let serving = 'legacy';
 const checks = [], errors = [];
@@ -74,7 +74,7 @@ async function dataStillPresent() {
   });
 }
 async function startAndFeed() {
-  await page.locator('#sensorBtn').click();
+  if (serving === 'legacy') await page.locator('#sensorBtn').click();
   await page.locator('#recordBtn').click();
   return page.evaluate(() => {
     dispatchEvent(new DeviceMotionEvent('devicemotion', {

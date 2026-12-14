@@ -15,7 +15,7 @@ With calibration frozen on the earlier 46 journeys, both releases stayed
 correct from 15 seconds out on all eight newly added journeys at the standard
 replay timing. Moving the screen refresh by a quarter, half or three quarters
 of a second gave **7/8** for both. The new compass-based estimate is tentative.
-Open **Recordings & settings → Check 15-second accuracy** to replay the
+Open **History → Settings → Check 15-second accuracy** to replay the
 journeys saved on your own device. [Study and timing results](docs/early-prediction.md)
 
 ## Earlier November review — release v43
@@ -58,8 +58,8 @@ limits are in [the prediction study](docs/algorithm-results.md).
 
 ## Recording on an iPhone
 
-1. Open over HTTPS; enable motion sensors before boarding.
-2. At Stockwell, start recording and put the phone down. Keep the app visible.
+1. Before leaving Stockwell, tap **Start recording** and allow motion access if prompted.
+2. Put the phone down and keep the app visible.
    The platform direction updates automatically, with confidence shown quietly
    beside it. There is no map or position display.
 3. At Brixton, tap **Finish recording**. The app freezes the reading already on
@@ -67,7 +67,8 @@ limits are in [the prediction study](docs/algorithm-results.md).
 4. Optionally choose the left or right platform to improve future predictions,
    or tap **Skip for now**. Either choice keeps the finished trip. Then tap
    **Save to OneDrive**, choose OneDrive in the iPhone sheet, and confirm.
-   Settings provide older recordings, backups, and unfinished-trip recovery.
+   Tap the clock icon to open **Recordings** for older trips and unfinished
+   recordings. **Settings** in the same sheet contains backups and diagnostics.
 
 One platform appears at a time. The early compass estimate gives a direction
 with a tentative label. Motion-based probabilities appear in five-point steps.
@@ -104,7 +105,7 @@ or keeping this laptop on. It works on the existing public GitHub Pages app.
 **The system sheet still requires destination selection and save confirmation.**
 This is button-driven saving, not silent automatic upload. The browser cannot
 force OneDrive as the destination or confirm that its upload completed. It says
-Handed to the system and retains the local copy after success, cancellation or
+**Check OneDrive for upload status** and retains the local copy after success, cancellation or
 failure. The OneDrive app / Files provider must be installed and signed in.
 
 The journal runs in native-only mode and makes no backend/auth requests. No

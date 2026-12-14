@@ -10,7 +10,7 @@ destinations.
 
 1. Finish recording and label the trip, or skip. The complete recording saves
    on the phone first.
-2. Tap **Save to OneDrive** directly below the recording controls.
+2. Tap **Save to OneDrive** on the finished trip.
 3. In the system sheet, choose **OneDrive**, select the destination folder,
    and confirm the save. If OneDrive appears through **Save to Files** instead,
    choose its location there. This sends the prepared recording file directly;
@@ -23,7 +23,9 @@ describes that operating-system setting. Neither installing OneDrive nor using
 the existing account is an Azure signup.
 
 Saving is available after Finish, including after Skip and after reopening the
-app. Older locally saved trips can be selected under Recordings & settings.
+app. To share a previous trip, tap the clock icon and select **Share** beside the
+recording, then **Save to OneDrive**. This keeps the main save button linked
+to the trip you just finished.
 An unfinished recovery draft remains clearly marked and can be kept explicitly.
 
 ## What this does and does not guarantee
@@ -36,10 +38,10 @@ system sheet. No sensor-recording interaction is introduced.
 This is **button-driven saving, not silent automatic uploading**. A browser
 cannot force a share destination or skip Apple's confirmation. It also cannot
 see whether the chosen target finished a cloud transfer. The app therefore says
-**Handed to the system**, never falsely **Uploaded to OneDrive**. OneDrive shows
+**Check OneDrive for upload status**, never falsely **Uploaded to OneDrive**. OneDrive shows
 its own upload status. Cancelling, being offline, or provider failure leaves the
 local recording available for retry. A browser without native file sharing
-shows the limitation rather than quietly downloading a file or sharing a URL.
+offers **Download recording** instead. The file only downloads on request.
 These restrictions follow the [Web Share standard](https://www.w3.org/TR/web-share/).
 
 The phone can send to OneDrive while the laptop is off. There is no extra

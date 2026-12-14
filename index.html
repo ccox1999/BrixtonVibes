@@ -16,7 +16,7 @@
       content="A hands-free Victoria line platform forecast from your phone's motion sensors."
     />
     <link rel="manifest" href="manifest.json" />
-    <meta name="theme-color" content="#11110f" />
+    <meta name="theme-color" content="#061525" />
     <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -28,8 +28,9 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=49" />
-    <script type="module" src="app-bootstrap.js?v=49"></script>
+    <link rel="preload" href="fonts/Cabin-Latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css?v=50" />
+    <script type="module" src="app-bootstrap.js?v=50"></script>
   </head>
   <body>
     <noscript
@@ -37,126 +38,103 @@
         Enable JavaScript to record motion.
       </p></noscript
     >
-    <div class="app-shell">
-      <main class="app-main">
-        <header class="app-header">
-          <h1>Brixton<span>Vibes</span></h1>
-          <p class="route-label">VICTORIA LINE <span aria-hidden="true">/</span> STOCKWELL &nbsp;→&nbsp; BRIXTON</p>
-        </header>
-        <section
-          id="liveForcastCard"
-          class="card forecast-card is-provisional"
-          aria-label="Live platform forecast"
-        >
+    <main class="app-shell">
+      <header class="app-header">
+        <h1>
+          <svg viewBox="0 0 40 30" aria-hidden="true" fill="currentColor">
+            <path d="M0 2h9l7 15 7-15h6L17 28h-5Z M33 2h7L28 28h-7Z"/>
+          </svg>BrixtonVibes
+        </h1>
+        <div class="recording-meta">
+          <span id="sessionState" role="status"></span>
+          <span id="duration">00:00</span>
+        </div>
+        <button id="openTools" class="icon-btn" aria-label="Recordings &amp; settings" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 4v5h5M3.6 8.5a9 9 0 1 1-.25 6M12 7v5l3.5 2"/>
+          </svg>
+        </button>
+      </header>
+
+      <section id="liveForcastCard" class="forecast is-provisional" aria-label="Platform prediction">
+        <div class="destination">
+          <p class="line-name" id="lineName">Victoria line</p>
           <div class="forecast-reading">
-            <span id="forecastDirection" role="status" aria-atomic="true">Ready at Stockwell</span
-            ><span id="forecastProbability"></span>
+            <span id="forecastDirection" role="status" aria-atomic="true">Brixton</span>
+            <span id="forecastProbability"></span>
           </div>
-          <p id="forecastNote" class="forecast-note">
-            Start recording before the train leaves.
-          </p>
+          <p id="forecastNote" role="status"></p>
+        </div>
+        <div class="art" aria-hidden="true">
+          <img class="poster" src="night-tube.svg" alt="" fetchpriority="high" />
+          <svg class="arrow" viewBox="-20 -3 400 306" fill="currentColor">
+            <path d="M0 123 196 112H245L171 38 209 0 359 150 209 300 171 262 245 188H196L0 176V156L174 150 0 143Z"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="actions" aria-label="Recording controls">
+        <p id="sensorWarning" class="warning" role="status"></p>
+        <p id="saveStatus" role="status"></p>
+        <button id="saveOneDriveBtn" class="primary hidden" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 15V2m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/>
+          </svg><span id="saveLabel">Save to OneDrive</span>
+        </button>
+        <button id="recordBtn" class="primary" disabled>
+          <span class="record-icon" aria-hidden="true"></span>
+          <span id="recordLabel">Start recording</span>
+        </button>
+        <p id="hint">Start before leaving Stockwell.</p>
+        <div id="updateNotice" class="update-notice hidden" role="status">
+          <span>Update available</span>
+          <button id="applyUpdateBtn" type="button" class="btn">Load update</button>
+        </div>
+      </section>
+    </main>
+    <dialog id="toolsGroup" aria-label="Recordings and settings">
+      <header class="library-header">
+        <button aria-controls="localRecordings" aria-pressed="true">Recordings</button>
+        <button aria-controls="settings" aria-pressed="false">Settings</button>
+        <button class="icon-btn" id="closeTools" aria-label="Close" autofocus>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+        <p id="cloudStatus" role="status"></p>
+      </header>
+      <div class="tools-body">
+        <div class="controls-row hidden" id="cloudAccountControls">
+          <button id="connectOneDriveBtn" class="btn">Connect OneDrive</button>
+          <button id="retryUploadBtn" class="btn">Retry uploads</button>
+        </div>
+        <div id="localRecordings"></div>
+        <section id="settings" hidden>
+          <h3>Training data</h3>
+          <p id="trainingStatus"></p>
+          <button id="checkAccuracyBtn" class="btn" disabled>Check 15-second accuracy</button>
+          <p id="accuracyReport" role="status"></p>
+          <div class="controls-row">
+            <button id="backupBtn" class="btn" disabled>Back up</button>
+            <button id="restoreBtn" class="btn">Restore</button>
+          </div>
+          <section class="history-card hidden" aria-label="Training journeys">
+            <div class="history-header">
+              <h3>Training journeys</h3>
+              <button id="toggleHistoryBtn" class="btn" aria-expanded="false" aria-controls="recordingsList">Show list</button>
+            </div>
+            <div id="recordingsList" class="hidden"></div>
+          </section>
+          <details>
+            <summary>Diagnostics</summary>
+            <p><span id="sampleCount">0</span> samples · <span id="sampleRate">—</span></p>
+            <h3>Acceleration</h3>
+            <canvas id="accelChart" class="chart-canvas"></canvas>
+            <h3>Rotation</h3>
+            <canvas id="gyroChart" class="chart-canvas"></canvas>
+            <button id="generateTestDataBtn" class="btn">Add test data</button>
+          </details>
+          <button id="clearBtn" class="btn" disabled>Clear current screen</button>
         </section>
-        <section class="card controls-card" aria-label="Recording controls">
-          <div class="recording-meta">
-            <span id="sessionState" class="hud-state" role="status">Ready</span
-            ><span class="elapsed" id="duration">0.0 s</span
-            >
-          </div>
-          <div class="permission-row">
-            <span
-              id="sensorStatus"
-              class="status-pill status-pill--pending"
-              role="status"
-              >Motion sensors off</span
-            ><button type="button" id="sensorBtn" class="btn btn-outline">
-              Enable sensors
-            </button>
-          </div>
-          <p
-            id="saveStatus"
-            class="save-status"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <p id="sensorWarning" class="sensor-warning" role="status"></p>
-          <button
-            id="saveOneDriveBtn"
-            class="btn save-onedrive-btn hidden"
-            type="button"
-            disabled
-          >
-            Save to OneDrive
-          </button>
-          <p id="saveOneDriveHelp" class="save-help hidden">
-            Choose OneDrive in the system sheet, then Save.
-          </p>
-          <button type="button" id="recordBtn" class="record-btn" disabled>
-            <span class="record-icon" aria-hidden="true"></span
-            ><span id="recordLabel">Start recording</span>
-          </button>
-          <p class="handsfree-note" id="handsfreeNote">Keep the app open and the phone still.</p>
-        </section>
-        <details class="tools-group" id="toolsGroup">
-          <summary>Recordings &amp; settings</summary>
-          <div class="tools-body">
-            <div id="trainingStatus" class="training-status-text"></div>
-            <button id="checkAccuracyBtn" class="btn btn-outline" disabled>Check 15-second accuracy</button>
-            <p id="accuracyReport" class="diagnostic-note" role="status"></p>
-            <p id="cloudStatus" class="save-status">
-              OneDrive: local storage available
-            </p>
-            <div class="controls-row hidden" id="cloudAccountControls">
-              <button id="connectOneDriveBtn" class="btn btn-outline">
-                Connect OneDrive</button
-              ><button id="retryUploadBtn" class="btn btn-outline">
-                Retry uploads
-              </button>
-            </div>
-            <div id="localRecordings" class="local-recordings"></div>
-            <div class="controls-row">
-              <button id="backupBtn" class="btn btn-outline" disabled>
-                Backup training data</button
-              ><button id="restoreBtn" class="btn btn-outline">
-                Restore training data
-              </button>
-            </div>
-            <div class="controls-row">
-              <button id="clearBtn" class="btn btn-outline" disabled>
-                Clear current screen</button
-              ><button id="generateTestDataBtn" class="btn btn-outline">
-                Add test data
-              </button>
-            </div>
-            <p class="diagnostic-note">
-              Samples: <span id="sampleCount">0</span> · <span id="sampleRate">—</span>. Keep this app visible
-              and the phone still while recording. iOS can stop sensors when the
-              screen locks.
-            </p>
-            <details>
-              <summary>Sensor traces</summary>
-              <section class="chart-card">
-                <h2>Acceleration</h2>
-                <canvas id="accelChart" class="chart-canvas"></canvas>
-              </section>
-              <section class="chart-card">
-                <h2>Rotation</h2>
-                <canvas id="gyroChart" class="chart-canvas"></canvas>
-              </section>
-            </details>
-            <section class="history-card hidden" aria-label="Training journeys">
-              <div class="history-header">
-                <h2>Training journeys</h2>
-                <button id="toggleHistoryBtn" class="btn btn-small" aria-expanded="true" aria-controls="recordingsList">Hide list</button>
-              </div>
-              <div id="recordingsList" class="recordings-list"></div>
-            </section>
-          </div>
-        </details>
-      </main>
-    </div>
-    <div id="updateNotice" class="update-notice hidden" role="status">
-      <span>An app update is ready. Your recording is saved.</span>
-      <button id="applyUpdateBtn" type="button" class="btn">Load update</button>
-    </div>
+      </div>
+    </dialog>
   </body>
 </html>

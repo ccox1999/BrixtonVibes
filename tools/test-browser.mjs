@@ -20,7 +20,7 @@ const releasePair=recordingName===releaseTest&&trainingName===releaseTraining;
 if (path.basename(trainingName)!==trainingName) throw new Error('A local earlier training export filename is required');
 const out=path.join(root,'test-results'); await fs.mkdir(out,{recursive:true});
 const iphone15Pro = {width:393, height:852};
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.woff2':'font/woff2'};
+const types={'.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.woff2':'font/woff2'};
 const server=http.createServer(async(req,res)=>{try{
   const name=decodeURIComponent(new URL(req.url,'http://local').pathname);
   const target=path.resolve(root,'.'+(name==='/'?'/index.html':name));
@@ -93,7 +93,8 @@ try{
   },trainingName);
   console.log('Reloading and calibrating');
   await page.reload();await page.waitForFunction(()=>window.motionLab?.state.forkCal?.liveYaw,null,{timeout:60000});
-  await page.locator('#toolsGroup').evaluate(el=>{el.open=true;});
+  await page.locator('#openTools').click();
+  await page.locator('button[aria-controls="settings"]').click();
   check('Saved-journey accuracy is checked on demand',await page.locator('#accuracyReport').textContent()==='');
   await page.locator('#checkAccuracyBtn').click();
   await page.waitForFunction(()=>!document.querySelector('#checkAccuracyBtn').disabled,null,{timeout:120000});
@@ -101,15 +102,16 @@ try{
   check('Saved-journey report distinguishes 15-second correctness, sustained correctness and Finish',releasePair
     ? accuracyReport.includes('34/46 were correct 15 seconds before Finish, 24/46 stayed correct through Finish, and 40/46 were correct at Finish')
     : /were correct 15 seconds before Finish, .*stayed correct through Finish, and .*were correct at Finish/.test(accuracyReport));
-  await page.locator('#toolsGroup').evaluate(el=>{el.open=false;});
-  await page.locator('#sensorBtn').click();
+  await page.locator('#closeTools').click();
+
   check('The bundled Cabin typeface loads',await page.evaluate(async()=>{
     const faces = await document.fonts.load('16px Cabin');
     return faces.some(face => face.family === 'Cabin' && face.status === 'loaded');
   }));
   check('The map is removed and direction remains the primary display',await page.evaluate(()=>!document.querySelector('#trackView')&&!document.querySelector('#trackProgress')&&getComputedStyle(document.querySelector('#forecastDirection')).fontSize!=='13px'));
-  check('An unanswered optional compass permission cannot block granted motion recording',await page.locator('#recordBtn').isEnabled());
+  await page.screenshot({path:path.join(out,'iphone-home.png')});
   await page.locator('#recordBtn').click();
+  check('One tap starts recording even with no response to optional compass permission',await page.evaluate(()=>motionLab.state.recording && motionLab.state.motionAllowed));
   const start=await page.evaluate(()=>{const s=motionLab.state;cancelAnimationFrame(s.rafId);s.rafId=null;clearInterval(s.journalTimer);s.lastPredictionAt=Infinity;return {recording:s.recording,oneProbability:document.querySelectorAll('#forecastProbability').length,toolsVisible:!!document.querySelector('#toolsGroup').getClientRects().length};});
   check('Recording starts and hides settings',start.recording&&!start.toolsVisible);
   check('The in-progress button says Finish consistently to touch and screen readers',
@@ -126,9 +128,9 @@ try{
     return {snapshots,position:s.position,mapRemoved:!document.querySelector('#trackView'),prediction:s.lastLivePrediction};
   },raw);
   check('Historical live replay still updates journey progress without showing a map',replay.position.progress>0&&replay.mapRemoved);
-  check('Live replay produces one platform prediction',/platform/.test(replay.snapshots.at(-1).direction)&&/\d+%/.test(replay.snapshots.at(-1).probability));
+  check('Live replay produces one platform prediction',/^(Left|Right)$/.test(replay.snapshots.at(-1).direction)&&/\d+%/.test(replay.snapshots.at(-1).probability));
   check('Position has broad bounds and no invented junction',replay.position.lower<replay.position.progress&&replay.position.upper>replay.position.progress&&replay.position.junction.progress===null);
-  check('Confidence is visibly secondary to the direction',await page.evaluate(()=>{const direction=getComputedStyle(document.querySelector('#forecastDirection'));const confidence=getComputedStyle(document.querySelector('#forecastProbability'));return Number.parseFloat(confidence.fontSize)<=14&&Number.parseFloat(confidence.fontSize)<Number.parseFloat(direction.fontSize)&&confidence.color==='rgb(155, 152, 143)';}));
+  check('Confidence is visibly secondary to the direction',await page.evaluate(()=>{const direction=getComputedStyle(document.querySelector('#forecastDirection'));const confidence=getComputedStyle(document.querySelector('#forecastProbability'));return Number.parseFloat(confidence.fontSize)<=14&&Number.parseFloat(confidence.fontSize)<Number.parseFloat(direction.fontSize)&&confidence.color==='rgb(162, 181, 201)';}));
   for(const size of [{width:320,height:568},{width:375,height:667},{width:390,height:664},{width:390,height:844},iphone15Pro,{width:430,height:932}]){
     await page.setViewportSize(size);
     const box=await page.evaluate(()=>{const button=document.querySelector('#recordBtn').getBoundingClientRect();return {bottom:button.bottom,width:document.documentElement.scrollWidth,height:innerHeight,warning:document.querySelector('#saveStatus').getBoundingClientRect().bottom};});
@@ -141,6 +143,13 @@ try{
     const percent=document.querySelector('#forecastProbability').getBoundingClientRect();
     return percent.left>=side.right && percent.top<side.bottom && percent.bottom>side.top && percent.right<=innerWidth;
   }));
+  check('The graphic points in the displayed direction',await page.evaluate(()=>{
+    const direction=document.querySelector('#forecastDirection').textContent.toLowerCase();
+    const arrow=document.querySelector('.arrow');
+    const x=new DOMMatrix(getComputedStyle(arrow).transform).a;
+    return arrow.clientHeight > 0 && (direction==='left' ? x===-1 : x===1);
+  }));
+  await page.screenshot({path:path.join(out,'direction.png'),scale:'css',animations:'disabled'});
   const before=await page.locator('#forecastDirection').textContent(),prob=await page.locator('#forecastProbability').textContent();
   await page.locator('#recordBtn').click();await page.locator('[data-answer="skip"]').waitFor();
   check('Finish saves before asking for a label',await page.evaluate(async()=>{const row=await motionLab.state.sync.getRecording(motionLab.state.recordingId);return row?.complete&&row.payload.rawMotionData.length>1000;}));
@@ -149,7 +158,7 @@ try{
     /saved/i.test(await page.locator('#tripLabelPrompt').textContent()) && await page.locator('[data-answer="skip"]').isVisible());
   await page.locator('.modal-overlay').click({position:{x:5,y:5}});
   check('A stray tap outside the end sheet cannot accidentally skip the label',await page.locator('[role="dialog"]').isVisible());
-  await page.screenshot({path:path.join(out,'iphone-finish-label-sheet.png')});
+  await page.screenshot({path:path.join(out,'iphone-finish-label-sheet.png'),animations:'disabled'});
   check('Finish preserves exact live direction and probability',before===await page.locator('#forecastDirection').textContent()&&prob===await page.locator('#forecastProbability').textContent());
   check('Label sheet exposes a named dialog and contains background interaction',await page.evaluate(()=>document.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')==='tripLabelTitle'&&document.querySelector('.app-shell').inert&&document.activeElement.dataset.answer==='skip'));
   await page.keyboard.press('Tab');
@@ -163,18 +172,21 @@ try{
   await page.locator('#saveOneDriveBtn').click();
   const shared=await page.evaluate(async()=>{const call=shareCalls.at(-1);return {count:shareCalls.length,active:call.active,name:call.file.name,data:JSON.parse(await call.file.text())};});
   check('OneDrive button shares the actual full recording inside the user tap',shared.count===1&&shared.active&&shared.name.endsWith('.json')&&shared.data.examples[0].rawMotionData.length===raw.length);
-  check('Native handoff never claims confirmed OneDrive upload',/Handed to the system/.test(await page.locator('#saveStatus').textContent()));
+  check('Native handoff never claims confirmed OneDrive upload',/Check OneDrive/.test(await page.locator('#saveStatus').textContent()));
   await page.evaluate(()=>{window.shareMode='cancel';});await page.locator('#saveOneDriveBtn').click();
   check('Cancelled OneDrive save keeps a durable copy and allows retry',await page.evaluate(async()=>!!(await motionLab.state.sync.getRecording(motionLab.state.recordingId))&&!document.querySelector('#saveOneDriveBtn').disabled&&document.querySelector('#saveStatus').textContent.includes('cancelled')));
   await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
-  await page.waitForFunction(()=>!document.querySelector('#saveOneDriveBtn').disabled);
-  check('OneDrive save is prepared again automatically after reload',await page.locator('#saveOneDriveBtn').isVisible());
+  await page.locator('#openTools').click();
+  await page.locator('.local-recording button').first().click();
+  await page.locator('.local-recording .btn-primary').click();
+  check('After reopen, the library shares the same trip directly from a tap',await page.evaluate(name=>shareCalls[0]?.active && shareCalls[0].file.name===name,shared.name));
+  await page.locator('#closeTools').click();
   check('Skipped label recording survives reload',await page.evaluate(async()=>(await motionLab.state.sync.listRecordings()).some(x=>x.complete)));
   if(releasePair){
     await page.waitForFunction(()=>motionLab.state.forkCal?.earlyHeading,null,{timeout:60000});
     check('Early display calibration uses only the earlier export',await page.evaluate(n=>motionLab.state.trainSet.count()===n&&motionLab.state.forkCal.n===n,seed.length));
     check('November browser study trains on 46 and evaluates 8 unseen journeys',seed.length===46&&holdout.length===8);
-    await page.locator('#sensorBtn').click();
+
     for(const trip of holdout){
       await page.locator('#recordBtn').click();
       const played=await replayJourney(page,trip.rawMotionData);
@@ -189,7 +201,7 @@ try{
     }
     const early=holdoutReplays.flatMap(r=>r.snapshots.filter(s=>s.phase==='early-heading'));
     check('Unseen journey prefixes genuinely activate the new early compass display',early.length>0);
-    check('Every early compass display names its tentative source without a percentage or firm styling',early.every(s=>s.probability===''&&!s.firm&&s.note==='Early estimate from the compass turn'&&/^(Left|Right) platform$/.test(s.direction)));
+    check('Every early compass display marks the estimate as tentative without a percentage or firm styling',early.every(s=>s.probability===''&&!s.firm&&s.note==='Early estimate'&&/^(Left|Right)$/.test(s.direction)));
     const earlyJourney=holdoutReplays.find(r=>r.snapshots.filter(s=>s.t<=r.duration-15000).at(-1)?.phase==='early-heading')||holdoutReplays.find(r=>r.snapshots.some(s=>s.phase==='early-heading'));
     const earlyFrame=earlyJourney.snapshots.filter(s=>s.phase==='early-heading'&&s.t<=earlyJourney.duration-15000).at(-1)||earlyJourney.snapshots.find(s=>s.phase==='early-heading');
     const earlyRaw=holdout.find(e=>e.id===earlyJourney.id).rawMotionData;
@@ -199,7 +211,7 @@ try{
     // The accelerated replay pauses animation while feeding the prefix. Use
     // the app's normal visible-page path to resume counters before capture.
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-    await page.waitForFunction(()=>document.querySelector('#duration').textContent!=='0.0 s');
+    await page.waitForFunction(()=>document.querySelector('#duration').textContent!=='00:00');
     for(const size of [iphone15Pro,{width:320,height:568}]){
       await page.setViewportSize(size);
       await page.screenshot({path:path.join(out,`iphone-early-${size.width}x${size.height}.png`)});
@@ -217,13 +229,15 @@ try{
     await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
   }
   // Draft recovery survives reload, and incomplete recordings never upload.
-  await page.locator('#sensorBtn').click();await page.locator('#recordBtn').click();
+
+  await page.locator('#recordBtn').click();
   check('OneDrive control is hidden during recording',!await page.locator('#saveOneDriveBtn').isVisible());
   await page.evaluate(async()=>{const s=motionLab.state;s.data=[{time:performance.now(),ax:0,ay:0,az:.1,rotationAlpha:0,rotationBeta:0,rotationGamma:0,gx:0,gy:0,gz:9.81}];await motionLab.protectRecording(false);});
   await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
   check('Interrupted recording draft survives reload',await page.evaluate(async()=>(await motionLab.state.sync.listRecordings()).some(x=>!x.complete)));
   // Real devicemotion with absent fields must be preserved as missing.
-  await page.locator('#sensorBtn').click();await page.locator('#recordBtn').click();
+
+  await page.locator('#recordBtn').click();
   const missing=await page.evaluate(()=>{dispatchEvent(new DeviceMotionEvent('devicemotion'));return motionLab.state.data.at(-1);});
   check('Missing sensors remain null instead of fake zero readings',missing.ax===null&&missing.gx===null&&missing.rotationAlpha===null);
   const compass = await page.evaluate(()=>{
@@ -272,10 +286,10 @@ try{
   await page.locator('#recordBtn').evaluate(button=>button.click());
   check('Unsaved recording cannot be overwritten by a new Start',await page.evaluate(id=>motionLab.state.memoryUnsaved&&!motionLab.state.recording&&motionLab.state.recordingId===id,unsavedId));
   const rescueFile=await page.evaluate(()=>motionLab.state.nativeSave.file.name);
-  await page.locator('#toolsGroup').evaluate(el=>{el.open=true;});
-  await page.locator('.local-recording button').first().click();
-  check('Selecting history cannot replace the rescue file of an unsaved recording',await page.evaluate(name=>motionLab.state.nativeSave.file.name===name&&document.querySelector('#saveStatus').textContent.includes('Retry saving the current recording'),rescueFile));
-  await page.locator('#toolsGroup').evaluate(el=>{el.open=false;});
+  await page.locator('#openTools').click();
+  await page.getByRole('button',{name:'Share',exact:true}).first().click();
+  check('Selecting history cannot replace the rescue file of an unsaved recording',await page.evaluate(name=>motionLab.state.nativeSave.file.name===name&&document.querySelector('#cloudStatus').textContent.includes('Retry saving the current recording'),rescueFile));
+  await page.locator('#closeTools').click();
   const rawCount=await page.evaluate(()=>motionLab.state.data.length);
   await page.evaluate(()=>{motionLab.state.sync.store.put=window.originalPut;});
   await page.locator('#retryLocalSave').click();
@@ -309,8 +323,10 @@ try{
   // Its confidence and position reference must remain fixed until Finish.
   await page.reload();
   await page.waitForFunction(()=>motionLab.state.forkCal?.liveYaw && motionLab.state.sync);
-  await page.locator('#sensorBtn').click();
-  await page.locator('#toolsGroup > summary').click();
+
+  await page.locator('#openTools').click();
+  await page.locator('button[aria-controls="settings"]').click();
+  await page.locator('#toggleHistoryBtn').click();
   await page.evaluate(()=>{
     const s=motionLab.state;
     window.beforeCalibration=s.forkCal;window.beforeReference=s.trackReference;
@@ -322,6 +338,7 @@ try{
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('.recording-delete').first().click();
   await page.waitForFunction(()=>window.calibrationBlocked);
+  await page.locator('#closeTools').click();
   await page.locator('#recordBtn').click();
   await page.evaluate(()=>window.releaseCalibration());
   await page.waitForFunction(()=>motionLab.state.calibrationDeferred);
@@ -361,11 +378,21 @@ try{
   check('Choosing a platform saves its label and full trip without an alert',labelDialogs.length===0&&await page.evaluate(async()=>{const row=await motionLab.state.sync.getRecording(motionLab.state.recordingId);return row?.complete&&row.payload.label==='left'&&row.payload.rawMotionData.length>0&&!document.querySelector('[role="dialog"]');}));
   check('A successfully labeled trip is ready for the next deliberate OneDrive tap',await page.locator('#saveOneDriveBtn').isVisible()&&await page.locator('#saveOneDriveBtn').isEnabled());
   await page.screenshot({path:path.join(out,'iphone-finished-labeled.png')});
+  const currentId = await page.evaluate(()=>motionLab.state.recordingId);
+  await page.locator('#openTools').click();
+  await page.getByRole('button',{name:'Share',exact:true}).last().click();
+  await page.locator('.local-recording .btn-primary').click();
+  const olderFile = await page.evaluate(()=>shareCalls.at(-1).file.name);
+  await page.locator('#closeTools').click();
+  await page.locator('#saveOneDriveBtn').click();
+  check('Sharing an older trip never substitutes that file on the finish screen',
+    !olderFile.includes(currentId) && await page.evaluate(id=>shareCalls.at(-1).file.name.includes(id),currentId));
   check('No uncaught browser errors',errors.length===0);
   check('Native-only recording and saving never contact an extra backend',apiRequests.length===0);
   // Cache installed shell, then prove full offline reload initializes modules.
   await page.evaluate(async()=>{await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline shell did not install')),15000))]);});
   await page.context().setOffline(true);await page.reload();await page.waitForFunction(()=>motionLab?.state.sync);
+  check('The illustrated poster reopens offline',await page.locator('.poster').evaluate(el=>el.naturalWidth>0));
   check('Offline app-shell reload initializes local recording store',await page.evaluate(()=>!!motionLab.state.sync));
   await fs.writeFile(path.join(out,'browser-results.json'),JSON.stringify({checks,errors,replay,
     cohort:{trainingExport:trainingName,evaluationExport:recordingName,trainingCount:seed.length,unseenCount:holdout.length},accuracyReport,holdoutReplays},null,2));

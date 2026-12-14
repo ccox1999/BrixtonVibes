@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 520 460" fill="none">
+  <defs>
+    <radialGradient id="air" cx=".76" cy=".54" r=".79">
+      <stop stop-color="#030d1b"/><stop offset=".4" stop-color="#134a7b"/><stop offset=".81" stop-color="#083359"/><stop offset="1" stop-color="#061525"/>
+    </radialGradient>
+    <linearGradient id="shadow" x2="0" y2="1">
+      <stop stop-color="#061525"/><stop offset=".27" stop-color="#061525" stop-opacity="0"/>
+      <stop offset=".78" stop-color="#061525" stop-opacity="0"/><stop offset="1" stop-color="#061525"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="1" y2=".15">
+      <stop stop-color="#d3f4fa"/><stop offset=".46" stop-color="#78c6ee"/><stop offset="1" stop-color="#164b77"/>
+    </linearGradient>
+    <linearGradient id="cab" x2=".71" y2="1">
+      <stop stop-color="#ff7649"/><stop offset=".34" stop-color="#ff4331"/><stop offset=".81" stop-color="#e72a2c"/><stop offset="1" stop-color="#a71328"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".4" y2="1">
+      <stop stop-color="#0e253d"/><stop offset=".44" stop-color="#123a5e"/><stop offset="1" stop-color="#031023"/>
+    </linearGradient>
+    <linearGradient id="rail">
+      <stop stop-color="#039be5"/><stop offset=".5" stop-color="#a6f1ff"/><stop offset="1" stop-color="#1278b1"/>
+    </linearGradient>
+    <radialGradient id="lamp">
+      <stop stop-color="#fff"/><stop offset=".18" stop-color="#fffbd1"/><stop offset=".24" stop-color="#ffda85" stop-opacity=".7"/><stop offset="1" stop-color="#ff892f" stop-opacity="0"/>
+    </radialGradient>
+    <g id="rib">
+      <ellipse rx="233" ry="226" stroke="#05162f" stroke-width="28"/>
+      <ellipse rx="218" ry="218" stroke="#117fba" stroke-width="3"/>
+      <ellipse rx="212" ry="211" stroke="#06192b" stroke-width="5"/>
+      <path d="M-213 9A213 213 0 0 1 213 0" stroke="#36c1fa" stroke-dasharray="111 14 83 23 50 13 5 13 34 71 29 50" stroke-width="2"/>
+    </g>
+    <g id="light">
+      <path d="M-17 0h34" stroke="#08192c" stroke-width="17" stroke-linecap="round"/>
+      <circle r="30" fill="url(#lamp)"/>
+      <path d="M-59 1 0-1 43 1 0 2Z" fill="#ffffda"/>
+      <circle r="6" fill="#ffffef"/><circle cx="12" r="2.4" fill="#ffd7ac"/>
+    </g>
+    <g id="car">
+      <path d="M0 0 116 55 116 148 0 199Z" fill="#061b3c"/>
+      <path d="M0 0 116 55 116 139 0 171Z" fill="url(#steel)"/>
+      <path d="M0 0 116 55 116 66 0 32Z" fill="#306a99"/>
+      <path d="M0 18 116 62M0 28 116 66M0 37 116 71" stroke="#aee3f8" stroke-width="1.4"/>
+      <path d="M0 49 116 76V117L0 128Z" fill="#092038"/>
+      <path d="M0 60 116 82V110L0 115Z" fill="#6fadc9"/>
+      <path d="M0 58 116 80V87L0 70Z" fill="#ffefb5"/>
+      <path d="M0 97 116 101V114L0 120Z" fill="#274772"/>
+      <path d="M32 40 30 161M54 51 53 154M72 56 71 150M103 65 103 144" stroke="#a3d8e5" stroke-width="4"/>
+      <path d="M15 38 40 45 39 172 13 182ZM78 56 92 61 92 152 77 158Z" fill="#cc2c38"/>
+      <path d="M18 56 36 60 36 119 17 120ZM80 71 90 73 90 114 80 115Z" fill="#102136"/>
+      <path d="M19 62 35 65 35 104 18 105ZM81 76 89 78 89 103 81 104Z" fill="#638fb2"/>
+      <path d="M27 43 25 177M85 59 85 155" stroke="#74142e" stroke-width="2"/>
+      <path d="M0 169 116 138V149L0 190Z" fill="#005097"/>
+      <path d="M0 169 116 138M0 189 116 149" stroke="#039be5" stroke-width="2"/>
+      <path d="M116 55V149" stroke="#061428" stroke-width="5"/>
+    </g>
+  </defs>
+
+  <!-- Cast iron tunnel lining, lamps and cable runs -->
+  <path fill="url(#air)" d="M0 0h520v460H0z"/>
+  <use xlink:href="#rib" transform="translate(211 270) scale(1.33)"/>
+  <use xlink:href="#rib" transform="translate(260 257) scale(1.04)"/>
+  <use xlink:href="#rib" transform="translate(302 250) scale(.8)"/>
+  <use xlink:href="#rib" transform="translate(338 248) scale(.61)"/>
+  <use xlink:href="#rib" transform="translate(363 248) scale(.46)"/>
+  <use xlink:href="#rib" transform="translate(381 247) scale(.35)"/>
+  <use xlink:href="#rib" transform="translate(395 247) scale(.26)"/>
+  <use xlink:href="#rib" transform="translate(404 247) scale(.19)"/>
+  <ellipse cx="410" cy="247" rx="37" ry="38" fill="#02101d"/>
+  <path d="M0 77Q270 120 397 230M0 191 392 244M319 0Q426 161 417 214M520 47Q465 130 432 210" stroke="#061529" stroke-width="7"/>
+  <path d="M0 82Q270 120 397 230M0 198 392 244M315 0Q426 161 417 214M520 55Q465 130 432 210" stroke="#1776a3" stroke-width="2"/>
+  <path d="M0 128Q246 164 386 226L0 146ZM520 101 435 218 520 119Z" fill="#039be5"/>
+  <path d="M-5 147 87 164M103 167 159 179M520 117 486 162M481 170 463 194M458 200 448 214" stroke="#bff6ff" stroke-width="4"/>
+  <path d="M520 223 434 242M520 268 436 252M520 284 430 255M520 297 422 255" stroke="#07172c" stroke-width="8"/>
+  <path d="M520 218 434 241M520 263 436 251M520 278 430 254M520 291 422 254" stroke="#049be5" stroke-width="2"/>
+  <path d="M0 235 202 248 418 254 520 315V460H0Z" fill="#031022"/>
+  <!-- The rails bend back into the black -->
+  <path d="M-10 365Q257 345 433 266M-30 426Q261 370 432 263M132 480Q312 352 435 261M355 469Q378 337 443 264M536 458 455 278" stroke="#112e4b" stroke-width="14"/>
+  <path d="M-10 362Q257 344 433 265M-30 422Q261 370 432 263M132 476Q312 352 435 261M355 465Q378 337 443 264" stroke="url(#rail)" stroke-width="4"/>
+  <path d="M0 389Q214 360 426 265Q220 368 0 402ZM39 460Q297 359 431 264Q282 383 71 460ZM520 349 443 267 520 323Z" fill="#039be5"/>
+  <path d="M11 441Q272 359 429 264M520 367 445 267M520 388 449 280M0 376 163 349" stroke="#43cdfb" stroke-width="2"/>
+  <path d="M-12 337 135 334 81 352H0Z" fill="#e5cb88"/>
+  <path d="M-5 355 181 333-5 368Z" fill="#f8e6ae"/>
+  <!-- Receding carriages -->
+  <use xlink:href="#car" transform="translate(414 224) scale(.24 .30)" opacity=".56"/>
+  <use xlink:href="#car" transform="translate(365 189) scale(.43 .55)" opacity=".86"/>
+  <use xlink:href="#car" transform="translate(245 126) scale(1.05 1.13)"/>
+  <path d="M149 104Q208 99 253 129L369 191Q274 151 240 144Z" fill="#6cafd1"/>
+  <path d="M257 136 366 190" stroke="#c1eeff" stroke-width="2"/>
+  <!-- Cab -->
+  <g transform="rotate(-4 160 240)">
+    <path d="M63 296 266 292 259 334 234 352 68 349Z" fill="#041021"/>
+    <path d="M80 343 227 347" stroke="#205487" stroke-width="4"/>
+    <path d="M45 274V215Q46 97 153 97Q263 97 269 219L266 304Q265 330 243 333H72Q46 331 45 305Z" fill="url(#cab)"/>
+    <path d="M50 201Q56 99 155 99Q223 99 253 154Q218 106 153 106Q69 106 50 201" fill="#ffb77a"/>
+    <path d="M48 211Q48 106 154 106Q259 106 264 211L264 257Q263 270 244 272H65Q48 271 48 254Z" fill="#081523"/>
+    <path d="M53 212Q56 127 121 122L121 259H64Q53 259 53 249ZM189 123Q253 132 258 211V250Q258 259 247 259H189Z" fill="url(#glass)"/>
+    <path d="M65 179Q84 138 118 134V156L54 214ZM193 137Q226 146 241 175L193 204ZM193 216 245 183 249 195 193 231Z" fill="#286590"/>
+    <path d="M57 215 117 163M195 207 241 178" stroke="#68c2e6" stroke-width="2"/>
+    <path d="M56 241 118 236M193 236 255 241" stroke="#061221" stroke-width="11"/>
+    <path d="M66 248 107 206M245 247 203 208" stroke="#051427" stroke-width="3"/>
+    <rect x="121" y="111" width="68" height="207" rx="10" fill="#d72931" stroke="#731b2a" stroke-width="2"/>
+    <rect x="126" y="117" width="58" height="145" rx="7" fill="#051326"/>
+    <rect x="132" y="145" width="46" height="105" rx="5" fill="url(#glass)"/>
+    <path d="m132 179 46-35v43l-46 33Z" fill="#224e77"/>
+    <path d="m132 194 46-34" stroke="#4089ae" stroke-width="2"/>
+    <text x="155" y="135" font-family="sans-serif" letter-spacing=".5" font-weight="bold" text-anchor="middle" font-size="10" fill="#ffcd69">BRIXTON</text>
+    <path d="M135 276H175M127 310H182" stroke="#8f192b" stroke-width="3"/>
+    <path d="M129 275V292" stroke="#f7a079" stroke-width="3"/>
+    <path d="M48 303 119 315 190 315 266 303 263 319 244 333H67L50 322Z" fill="#10264a"/>
+    <path d="M53 322 256 322" stroke="#3075a8" stroke-width="3"/>
+    <rect x="125" y="318" width="60" height="24" rx="3" fill="#031122"/>
+    <path d="M134 325H174M135 330H175" stroke="#334263" stroke-width="2"/>
+    <use xlink:href="#light" x="80" y="290"/>
+    <use xlink:href="#light" transform="translate(230 290) scale(-1 1)"/>
+  </g>
+  <path fill="url(#shadow)" d="M0 0h520v460H0z"/>
+</svg>

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const contentTypes = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.svg': 'image/svg+xml', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png',
 };
 const server = http.createServer(async (request, response) => {
@@ -77,8 +77,30 @@ try {
   await page.waitForFunction(() => window.motionLab?.state.trainSet && window.motionLab?.state.sync);
   await page.evaluate(() => document.fonts.ready);
   check('Safari loads the bundled Cabin font', await page.evaluate(() => document.fonts.check('16px Cabin')));
-  await page.getByRole('button', { name: 'Enable sensors' }).click();
+  await fs.mkdir(path.join(root, 'test-results'), {recursive:true});
+  const capture = name => page.screenshot({path:path.join(root,'test-results',name+'.png'), scale:'css'});
+  check('The train poster loads', await page.evaluate(()=>document.querySelector('.poster').naturalWidth>0));
+  await capture('home');
+  await page.evaluate(()=>Object.assign(document.querySelector('.app-shell').style,{paddingTop:'69px',paddingBottom:'50px'}));
+  const fits = () => page.evaluate(() => {
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+    return bounds('.app-header').top >= 69 && bounds('.actions').bottom <= innerHeight-49 &&
+      bounds('.actions').top >= bounds('.art').bottom && document.documentElement.scrollWidth <= innerWidth;
+  });
+  check('Start fits between simulated iPhone camera and home indicator insets', await fits());
+  await page.locator('#openTools').click();
+  await page.locator('button[aria-controls="settings"]').click();
+  check('Settings open separately from the trip list',await page.locator('#backupBtn').isVisible() &&
+    !await page.locator('#localRecordings').isVisible());
+  await page.locator('#closeTools').click();
+  await page.evaluate(() => {DeviceMotionEvent.requestPermission = async () => 'denied';});
+  await page.locator('#recordBtn').click();
+  check('Denied motion access leaves Start available and explains why',await page.evaluate(()=>
+    !motionLab.state.recording && !document.querySelector('#recordBtn').disabled && document.querySelector('#sensorWarning').textContent.includes('motion access')));
+  await page.evaluate(() => {DeviceMotionEvent.requestPermission = async () => 'granted';});
   await startTrip();
+  check('Finish fits between the same simulated iPhone insets', await fits());
+  await capture('recording');
   check('Safari receives motion and exposes Finish', await page.evaluate(() => motionLab.state.data.length >= 35) &&
     await page.getByRole('button', { name: 'Finish recording', exact: true }).isVisible());
   await page.waitForFunction(() => document.querySelector('#forecastNote').textContent.includes('paused'), null, { timeout: 7000 });
@@ -87,8 +109,12 @@ try {
     document.querySelector('#sampleRate').textContent === '—'));
   await page.getByRole('button', { name: 'Finish recording', exact: true }).click();
   await page.getByRole('dialog').waitFor();
+  await page.locator('.modal-content').evaluate(el => Promise.all(el.getAnimations().map(a=>a.finished)));
+  await capture('ask');
   await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
   await waitUntilFinished();
+  check('Saved trip actions fit between the same simulated iPhone insets', await fits());
+  await capture('saved');
   check('Safari restores the accessible Start name after Finish',
     await page.getByRole('button', { name: 'Start recording', exact: true }).isEnabled());
   check('The finished iPhone layout shows Save and Start without scrolling', await page.evaluate(() =>

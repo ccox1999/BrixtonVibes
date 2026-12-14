@@ -98,7 +98,10 @@ async function loadMLModules() {
   let ui;
   try {
     ui = {
-      sensorBtn: requireElement("sensorBtn"),
+      tools: requireElement("toolsGroup"),
+      openTools: requireElement("openTools"),
+      lineName: requireElement("lineName"),
+      hint: requireElement("hint"),
       recordBtn: requireElement("recordBtn"),
       clearBtn: requireElement("clearBtn"),
       generateTestDataBtn: requireElement("generateTestDataBtn"),
@@ -107,7 +110,6 @@ async function loadMLModules() {
       historyCard: requireElement("recordingsList").parentElement,
       recordingsList: requireElement("recordingsList"),
       toggleHistoryBtn: requireElement("toggleHistoryBtn"),
-      sensorStatus: requireElement("sensorStatus"),
       sessionState: requireElement("sessionState"),
       sampleCount: requireElement("sampleCount"),
       sampleRate: requireElement("sampleRate"),
@@ -126,7 +128,7 @@ async function loadMLModules() {
       sensorWarning: requireElement("sensorWarning"),
       recordLabel: requireElement("recordLabel"),
       saveOneDriveBtn: requireElement('saveOneDriveBtn'),
-      saveOneDriveHelp: requireElement('saveOneDriveHelp'),
+      saveLabel: requireElement('saveLabel'),
     };
   } catch (err) {
     console.error("[MotionLab] Startup failed:", err);
@@ -142,7 +144,7 @@ async function loadMLModules() {
   const gyroCtx = ui.gyroCanvas.getContext("2d", { alpha: false });
   if (!accelCtx || !gyroCtx) {
     console.error("[MotionLab] Canvas 2D context unavailable.");
-    setSessionState("Charts unavailable: canvas not supported");
+    ui.sensorWarning.textContent = "This browser can’t display the recording controls.";
     return;
   }
 
@@ -187,7 +189,7 @@ async function loadMLModules() {
     forkEngine: null,         // ForkEngine instance for this recording
     forkCal: null,            // calibration derived from the user's own trips
     forkFedUpTo: 0,           // samples already pushed through forkEngine
-    lastDisplayedLeader: null,// which direction was on top last time (for podium animation)
+    motionAllowed: false,
     selectedModelName: null,  // "knn" | "logreg" — chosen by cross-validation
     sync: null,
     recordingId: null,
@@ -204,7 +206,6 @@ async function loadMLModules() {
     predictionPending: false,
     finishing: false,
     nativeSave: null,
-    nativeRecordId: null,
     nativePreparation: 0,
     latestRecordingDurable: false,
   };
@@ -215,14 +216,11 @@ async function loadMLModules() {
     ui.sessionState.textContent = text;
   }
 
-  function setPill(kind, text) {
-    // kind: "pending" | "granted" | "denied" — styled in style.css
-    ui.sensorStatus.textContent = text;
-    ui.sensorStatus.className = `status-pill status-pill--${kind}`;
+  function clockText(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    return [Math.floor(total / 60), total % 60].map(n => String(n).padStart(2, "0")).join(":");
   }
 
-  // Haptic tick. Android browsers vibrate; iOS Safari has no Vibration API,
-  // so this is a deliberate no-op there (iOS exposes no web haptics today).
   function hapticTick(ms) {
     try {
       navigator.vibrate?.(ms);
@@ -507,10 +505,8 @@ async function loadMLModules() {
   async function updateTrainingStatus() {
     if (!state.trainSet) return;
     const stats = state.trainSet.getStats();
-    const { leftCount, rightCount, isReadyForTraining, totalExamples } = stats;
-    const text = `Training data: ${leftCount}L / ${rightCount}R${
-      isReadyForTraining ? " ✓ Ready to predict" : " (need 5+ of each)"
-    }`;
+    const { leftCount, rightCount, totalExamples } = stats;
+    const text = `${leftCount} left · ${rightCount} right${leftCount < 5 || rightCount < 5 ? " · 5 of each needed for replay" : ""}`;
     ui.trainingStatus.textContent = text;
     ui.trainingStatus.classList.remove("hidden");
     state.accuracyRequest++;
@@ -541,7 +537,7 @@ async function loadMLModules() {
     ui.recordingsList.replaceChildren();
     for (const ex of sorted) {
       const item=document.createElement('div'); item.className='recording-item';
-      const label=document.createElement('strong'); label.textContent=ex.label==='left'?'← LEFT':'RIGHT →';
+      const label=document.createElement('strong'); label.textContent=ex.label==='left'?'Left':'Right';
       const meta=document.createElement('p');
       meta.textContent=`${new Date(ex.timestamp).toLocaleString()} · ${ex.duration || '—'} s`;
       const button=document.createElement('button'); button.className='recording-delete btn';
@@ -566,7 +562,7 @@ async function loadMLModules() {
             // that copy so the on-screen list and calibration agree with it.
             await state.trainSet.load();
             await updateTrainingStatus();
-            ui.saveStatus.textContent = `Could not delete the journey: ${error.message}. Saved recording retained.`;
+            ui.cloudStatus.textContent = `Could not delete the journey: ${error.message}. Saved recording retained.`;
           }
         }
       });
@@ -639,7 +635,8 @@ async function loadMLModules() {
       state.lastLivePrediction = null;
       clearForecastPodium();
       setForecastStyle('provisional');
-      ui.forecastNote.textContent = 'Motion readings paused. Keep the app open.';
+      ui.sensorWarning.textContent = '';
+      ui.forecastNote.textContent = 'Motion paused';
       return;
     }
     if (state.data.length < 30) return; // need at least 0.5s of data
@@ -675,7 +672,7 @@ async function loadMLModules() {
       // frozen on what it showed at the tap — never repaint it afterwards.
       if (!state.recording) return;
       if (forkOut?.dataQuality && forkOut.dataQuality !== 'good') {
-        ui.sensorWarning.textContent = forkOut.dataQuality === 'warming-up' ? '' : 'Sensor gap or missing readings — waiting for clean evidence.';
+        ui.sensorWarning.textContent = forkOut.dataQuality === 'warming-up' ? '' : 'Motion interrupted.';
       } else if (forkOut?.dataQuality === 'good') ui.sensorWarning.textContent = '';
 
       if (forkOut && forkOut.phase === "cleared") {
@@ -685,9 +682,7 @@ async function loadMLModules() {
         state.lastLivePrediction = null;
         clearForecastPodium();
         setForecastStyle("provisional");
-        ui.forecastNote.textContent = forkOut.dataQuality && forkOut.dataQuality !== 'good'
-          ? 'Sensor evidence unavailable — rebuilding a clean reading'
-          : 'Moving again — re-reading the approach…';
+        ui.forecastNote.textContent = '';
         return;
       }
       if (forkOut && forkOut.phase !== "waiting") {
@@ -703,12 +698,7 @@ async function loadMLModules() {
         };
         updateForecastPodium(forkOut);
         setForecastStyle(firm ? "firm" : "provisional");
-        ui.forecastNote.textContent = firm
-          ? forkOut.probabilityReliable ? "Braking — held estimate from past journeys" : "Braking — limited calibration data"
-          : forkOut.phase === "held"
-            ? "slowing — could be a signal stop, not the platform"
-            : forkOut.phase === "early-heading" ? "Early estimate from the compass turn"
-            : "Tentative — little reliable branch evidence yet";
+        ui.forecastNote.textContent = firm ? '' : forkOut.phase === "held" ? "Possible signal stop" : "Early estimate";
         return;
       }
       // Before the route prior arms (first ~75 s) there is no fork evidence
@@ -716,9 +706,7 @@ async function loadMLModules() {
       if (forkOut && forkOut.phase === "waiting") {
         state.lastLivePrediction = null;
         clearForecastPodium();
-        ui.forecastNote.textContent = forkOut.armed
-          ? "approach — locating the junction…"
-          : "waiting for the approach…";
+        ui.forecastNote.textContent = '';
         return;
       }
 
@@ -727,45 +715,41 @@ async function loadMLModules() {
       state.lastLivePrediction = null;
       clearForecastPodium();
       setForecastStyle('provisional');
-      ui.forecastNote.textContent = 'No usable route evidence yet';
+      ui.forecastNote.textContent = '';
     } catch (err) {
       console.warn("[ML] Live prediction failed:", err);
       if (state.recording) {
         state.lastLivePrediction = null;
         clearForecastPodium();
         setForecastStyle('provisional');
-        ui.forecastNote.textContent = 'Sensor reading unavailable — waiting for clean evidence';
+        ui.forecastNote.textContent = 'Waiting for motion';
       }
     } finally { state.predictionPending = false; }
   }
 
   function updateForecastPodium({ pLeft, pRight, prediction }) {
     const probability = prediction === 'left' ? pLeft : pRight;
-    const direction = prediction === 'left' ? 'Left platform' : 'Right platform';
+    const direction = prediction === 'left' ? 'Left' : 'Right';
+    ui.liveForcastCard.dataset.side = prediction;
+    ui.lineName.textContent = 'Brixton platform';
     if (ui.forecastDirection.textContent !== direction) ui.forecastDirection.textContent = direction;
     // Five-point steps reflect the small calibration sample; no decimal certainty.
     ui.forecastProbability.textContent = Number.isFinite(probability) ? `${Math.round(probability * 20) * 5}%` : '';
-    state.lastDisplayedLeader = prediction;
   }
 
   function clearForecastPodium() {
-    if (ui.forecastDirection.textContent !== 'Awaiting evidence') ui.forecastDirection.textContent = 'Awaiting evidence';
+    delete ui.liveForcastCard.dataset.side;
+    ui.liveForcastCard.classList.remove('no-call');
+    ui.lineName.textContent = 'Victoria line';
+    if (ui.forecastDirection.textContent !== 'Brixton') ui.forecastDirection.textContent = 'Brixton';
     ui.forecastProbability.textContent = '';
-    state.lastDisplayedLeader = null;
   }
 
-  /**
-   * "provisional": the rolling reading, drawn dimmed so it never looks like
-   * a call. "firm": the call frozen as the final braking began.
-   */
   function setForecastStyle(kind) {
     ui.liveForcastCard.classList.toggle("is-firm", kind === "firm");
     ui.liveForcastCard.classList.toggle("is-provisional", kind === "provisional");
   }
 
-  /**
-   * Phase 1: Post-hoc prediction after recording stops.
-   */
   /**
    * Show a modal to label the current recording.
    */
@@ -784,10 +768,10 @@ async function loadMLModules() {
 
       content.innerHTML = `
         <h2 class="modal-title" id="tripLabelTitle">Which platform?</h2>
-        <p class="modal-subtitle" id="tripLabelPrompt">Your recording is saved on this iPhone. Adding the platform helps improve future predictions.</p>
+        <p class="modal-subtitle" id="tripLabelPrompt">Saved on this phone</p>
         <div class="modal-buttons">
-          <button class="btn btn-primary modal-btn" data-answer="left">← Left platform</button>
-          <button class="btn btn-primary modal-btn" data-answer="right">Right platform →</button>
+          <button class="btn btn-primary modal-btn" data-answer="left" aria-label="Left platform">← Left</button>
+          <button class="btn btn-primary modal-btn" data-answer="right" aria-label="Right platform">Right →</button>
         </div>
         <button class="btn btn-outline modal-btn-full" data-answer="skip">Skip for now</button>
       `;
@@ -933,11 +917,11 @@ async function loadMLModules() {
   });
 
   function showSaveError(error) {
-    ui.saveStatus.textContent = 'Local save failed — keep this page open and save to OneDrive or retry.';
-    ui.saveStatus.style.color = '#ffc28a';
+    ui.saveStatus.textContent = 'Save failed. Keep the app open.';
+    ui.saveStatus.classList.add('error');
     ui.sensorWarning.textContent = String(error?.message || error);
     if (state.recording) {
-      ui.saveStatus.textContent = 'Recovery save failed · Finish to retry or download safely';
+      ui.saveStatus.textContent = 'Backup failed. Finish to retry.';
       ui.sensorWarning.textContent = '';
       return;
     }
@@ -998,9 +982,9 @@ async function loadMLModules() {
       state.memoryUnsaved = false;
       document.getElementById('emergencyDownload')?.remove();
       document.getElementById('retryLocalSave')?.remove();
-      ui.saveStatus.style.color = '';
+      ui.saveStatus.classList.remove('error');
       if (complete) ui.saveStatus.textContent = 'Saved on this phone';
-      else if (ui.saveStatus.textContent !== 'Recovery copy saved on this phone') ui.saveStatus.textContent = 'Recovery copy saved on this phone';
+      else ui.saveStatus.textContent = '';
       return true;
     }).catch(error => {
       if (complete) state.latestRecordingDurable = false;
@@ -1027,45 +1011,108 @@ async function loadMLModules() {
     ui.saveOneDriveBtn.disabled=true;
     const file=await state.sync.downloadRecording(id);
     if (request !== state.nativePreparation || state.recording) return;
-    state.nativeRecordId=id;
     state.nativeSave.prepare(file.blob,file.filename);
+    ui.saveLabel.textContent = state.nativeSave.supported() ? 'Save to OneDrive' : 'Download recording';
     ui.saveOneDriveBtn.classList.remove('hidden');
-    ui.saveOneDriveHelp.classList.remove('hidden');
-    ui.saveOneDriveBtn.disabled=state.finishing || !state.nativeSave.supported();
-    ui.saveOneDriveHelp.textContent=state.nativeSave.supported()
-      ? 'Choose OneDrive in the system sheet, select your folder, then Save.'
-      : 'File sharing needs iPhone Safari and the OneDrive app / Files provider.';
+    ui.saveOneDriveBtn.disabled = state.finishing;
   }
 
-  ui.saveOneDriveBtn.addEventListener('click',()=>{
-    // File was prepared after Finish/reload. Sharing starts in THIS user tap.
-    state.nativeSave?.share().catch(error=>{
-      ui.saveStatus.textContent=`Could not open OneDrive save: ${error.message}. Recording retained.`;
-      ui.saveOneDriveBtn.disabled=false;
+  ui.saveOneDriveBtn.addEventListener('click', () => {
+    const save = state.nativeSave;
+    if (!save?.file || state.recording || state.finishing || state.memoryUnsaved) return;
+    if (!save.supported()) return downloadBlob(save.file, save.file.name);
+    save.share().catch(error => {
+      ui.saveStatus.textContent = `Couldn’t share. Saved on this phone. ${error.message}`;
+      ui.saveOneDriveBtn.disabled = false;
     });
   });
 
+  // Preparing a library file must never replace the one on the finish screen.
+  // The second tap opens the system sheet synchronously, as required on iOS.
+  async function prepareLibraryFile(row, div) {
+    if (state.memoryUnsaved) throw new Error('Retry saving the current recording first.');
+    const file = await state.sync.downloadRecording(row.id);
+    if (!div.isConnected || !ui.tools.open) return;
+    const save = new mlModules.nativeSave.NativeRecordingSave();
+    save.prepare(file.blob, file.filename);
+    const action = document.createElement('button');
+    action.className = 'btn btn-primary';
+    action.textContent = save.supported() ? 'Save to OneDrive' : 'Download recording';
+    action.addEventListener('click', async () => {
+      if (!save.supported()) return downloadBlob(save.file, save.file.name);
+      action.disabled = true;
+      try {
+        const result = await save.share();
+        ui.cloudStatus.textContent = result.handedOff ? 'Check OneDrive for upload status.' : 'Save cancelled.';
+      } catch (error) {
+        ui.cloudStatus.textContent = error.message;
+      } finally { action.disabled = false; }
+    });
+    ui.tools.querySelector('.local-recording .btn-primary')?.remove();
+    div.append(action);
+    action.focus();
+  }
+
   async function renderLocalRecordings() {
     if (!state.sync || state.recording) return;
-    const container=document.getElementById('localRecordings');
-    const rows=await state.sync.listRecordings();
+    const container = requireElement('localRecordings');
+    const rows = await state.sync.listRecordings();
     container.replaceChildren();
+    if (!rows.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No recordings yet';
+      container.append(empty);
+    }
+    const date = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
     for (const row of rows) {
-      const div=document.createElement('div'); div.className='local-recording';
-      const text=document.createElement('span');
-      text.textContent=`${new Date(row.createdAt).toLocaleDateString()} · ${row.complete ? 'Saved trip' : 'Recovered unfinished trip'}`;
-      const button=document.createElement('button'); button.className='btn';
-      button.textContent=row.id===state.nativeRecordId?'Selected for OneDrive':'Select for OneDrive';
-      button.setAttribute('aria-pressed',String(row.id===state.nativeRecordId));
-      button.addEventListener('click',async()=>{try{await prepareNativeRecording(row.id);await renderLocalRecordings();ui.saveOneDriveBtn.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});ui.saveOneDriveBtn.focus();}catch(error){showCloudError(error);}});
-      div.append(text,button); container.appendChild(div);
-      if (!row.complete) {
-        const finish=document.createElement('button'); finish.className='btn'; finish.textContent='Keep trip';
-        finish.addEventListener('click',async()=>{try{await state.sync.updateRecording(row.id,{complete:true,recovered:true});await prepareNativeRecording(row.id);await renderLocalRecordings();}catch(error){showCloudError(error);}});
-        div.appendChild(finish);
-      }
+      const div = document.createElement('div');
+      div.className = 'local-recording';
+      const title = document.createElement('strong');
+      title.textContent = date.format(row.timestamp ?? row.createdAt);
+      const meta = document.createElement('small');
+      const label = row.label === 'left' ? 'Left' : row.label === 'right' ? 'Right' : '';
+      meta.textContent = [row.complete ? label : 'Unfinished', clockText(row.duration || 0)].filter(Boolean).join(' · ');
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.textContent = row.complete ? 'Share' : 'Keep trip';
+      button.addEventListener('click', async () => {
+        ui.cloudStatus.textContent = '';
+        button.disabled = true;
+        try {
+          if (row.complete) await prepareLibraryFile(row, div);
+          else {
+            await state.sync.updateRecording(row.id, {complete:true, recovered:true});
+            await renderLocalRecordings();
+          }
+        } catch (error) {
+          ui.cloudStatus.textContent = error.message;
+        } finally { button.disabled = false; }
+      });
+      div.append(title, meta, button);
+      container.append(div);
     }
   }
+
+  const panels = ui.tools.querySelectorAll('.library-header button[aria-controls]');
+  function showPanel(selected) {
+    for (const button of panels) {
+      button.setAttribute('aria-pressed', String(button === selected));
+      requireElement(button.getAttribute('aria-controls')).hidden = button !== selected;
+    }
+    ui.tools.scrollTop = 0;
+  }
+  for (const button of panels) button.addEventListener('click', () => showPanel(button));
+
+  ui.openTools.addEventListener('click', () => {
+    if (state.recording || state.finishing) return;
+    showPanel(panels[0]);
+    ui.tools.showModal();
+  });
+  requireElement('closeTools').addEventListener('click', () => ui.tools.close());
+  ui.tools.addEventListener('close', () => {
+    ui.tools.querySelector('.local-recording .btn-primary')?.remove();
+    ui.cloudStatus.textContent = '';
+  });
 
   async function requestWakeLock() {
     if (!state.recording || document.hidden || state.wakeLockPending || (state.wakeLock && !state.wakeLock.released)) return;
@@ -1086,31 +1133,29 @@ async function loadMLModules() {
       const ml=await loadMLModules();
       state.trackReference=ml.reference.TRACK_REFERENCE;
       state.nativeSave=new ml.nativeSave.NativeRecordingSave({onStatus:status=>{
-        if (status.state==='ready') {
-          ui.saveStatus.textContent=state.memoryUnsaved?'Device save failed · save to OneDrive or retry local save':'Saved on this phone · ready for OneDrive';
-        } else if (status.state==='sharing') {
-          ui.saveOneDriveBtn.disabled=true;
-          ui.saveStatus.textContent='Choose OneDrive and confirm the save in the system sheet';
-        } else if (status.state==='handed-off') {
-          ui.saveOneDriveBtn.disabled=false;
-          ui.saveStatus.textContent=state.memoryUnsaved?'Handed to the system · device save still needs retry. Check OneDrive.':'Handed to the system · check OneDrive for upload status. Local copy retained.';
-        } else if (status.state==='cancelled') {
-          ui.saveOneDriveBtn.disabled=false;
-          ui.saveStatus.textContent=state.memoryUnsaved
+        if (status.state === 'sharing') {
+          ui.saveOneDriveBtn.disabled = true;
+          ui.saveStatus.textContent = 'Choose OneDrive to save.';
+        } else if (status.state === 'handed-off') {
+          ui.saveOneDriveBtn.disabled = false;
+          ui.saveStatus.textContent = state.memoryUnsaved
+            ? 'Check OneDrive. Local save still needs retry.'
+            : 'Check OneDrive for upload status.';
+        } else if (status.state === 'cancelled') {
+          ui.saveOneDriveBtn.disabled = false;
+          ui.saveStatus.textContent = state.memoryUnsaved
             ? 'Save cancelled. This recording still needs saving. Keep this page open and retry.'
-            : 'Save cancelled · recording is still on this phone. Tap to try again.';
+            : 'Save cancelled. Still saved on this phone.';
         }
       }});
       state.sync=new ml.cloud.OneDriveSync({nativeOnly:true,onStatus:status=>{
-        ui.cloudStatus.textContent=status.configured?status.message:'Uses your existing OneDrive on this iPhone. No extra signup, card, hosting or laptop.';
+        ui.cloudStatus.textContent=status.configured ? status.message : '';
         document.getElementById('cloudAccountControls').classList.toggle('hidden',!status.configured);
         if (!state.recording && status.configured && status.message) ui.saveStatus.textContent=status.message;
         document.getElementById('connectOneDriveBtn').disabled=!status.configured || state.recording;
       }});
       await state.sync.init();
       await renderLocalRecordings();
-      const latest=(await state.sync.listRecordings()).find(row=>row.complete);
-      if (latest) await prepareNativeRecording(latest.id);
     } catch(error) { showSaveError(error); }
   }
 
@@ -1325,125 +1370,11 @@ async function loadMLModules() {
     ui.sampleRate.textContent = rateText;
 
     if (!state.startTime || data.length === 0) {
-      ui.duration.textContent = "0.0 s";
+      ui.duration.textContent = "00:00";
       return;
     }
     const seconds = (data[data.length - 1].time - state.startTime) / 1000;
-    ui.duration.textContent = `${seconds.toFixed(1)} s`;
-  }
-
-  // ---------- Custom scroll while recording --------------------------------
-  //
-  // Native iOS scrolling is run by the compositor and PARKS the main thread,
-  // which is the thread that delivers devicemotion events. iOS QUEUES the
-  // readings while parked and flushes them in a burst on release — data
-  // integrity is guaranteed by timestamping each sample with its reading time
-  // (see motionTime), so even a burst lands on the correct timeline.
-  //
-  // This scroller is the second half: while recording we suppress native
-  // scrolling (preventDefault on a non-passive touchmove) and move the page
-  // ourselves on the main thread (with inertia, so it still feels native).
-  // Because the thread never parks, the live chart doesn't freeze and the
-  // event queue never even builds up (it has a finite ~200-sample limit).
-  // Drag + inertia state. Velocity is in px/ms of scroll position.
-  let scrollTouchLastY = null;
-  let scrollTouchLastT = 0;
-  let scrollTouchId = null;
-  let scrollVel = 0;
-  let momentumRAF = null;
-
-  const SCROLL_FRICTION = 0.95;   // velocity retained per 16 ms during inertia
-  const SCROLL_MIN_VEL = 0.02;    // px/ms — below this, momentum stops
-
-  function stopMomentum() {
-    if (momentumRAF !== null) {
-      cancelAnimationFrame(momentumRAF);
-      momentumRAF = null;
-    }
-    scrollVel = 0;
-  }
-
-  function recTouchStart(event) {
-    const t = event.changedTouches[0];
-    if (!t) return;
-    stopMomentum();                 // a new touch grabs the page mid-fling
-    scrollTouchId = t.identifier;
-    scrollTouchLastY = t.clientY;
-    scrollTouchLastT = event.timeStamp || performance.now();
-  }
-
-  function recTouchMove(event) {
-    if (scrollTouchLastY === null) return;
-    // Track the same finger that started the drag.
-    let t = null;
-    for (const touch of event.touches) {
-      if (touch.identifier === scrollTouchId) { t = touch; break; }
-    }
-    if (!t) return;
-
-    const now = event.timeStamp || performance.now();
-    const dy = t.clientY - scrollTouchLastY;
-    const dt = now - scrollTouchLastT;
-    scrollTouchLastY = t.clientY;
-    scrollTouchLastT = now;
-
-    // Kill the native scroll (which would park the main thread) and do it
-    // ourselves on the main thread so devicemotion keeps firing.
-    event.preventDefault();
-    window.scrollBy(0, -dy);
-
-    // Track velocity (EMA) so a flick carries momentum on release.
-    if (dt > 0) {
-      const v = -dy / dt;
-      scrollVel = scrollVel * 0.7 + v * 0.3;
-    }
-  }
-
-  function recTouchEnd(event) {
-    let ended = false;
-    for (const touch of event.changedTouches) {
-      if (touch.identifier === scrollTouchId) { ended = true; break; }
-    }
-    if (!ended) return;
-    scrollTouchLastY = null;
-    scrollTouchId = null;
-    if (Math.abs(scrollVel) > SCROLL_MIN_VEL) startMomentum();
-    else scrollVel = 0;
-  }
-
-  function startMomentum() {
-    let last = performance.now();
-    const step = (now) => {
-      const dt = now - last;
-      last = now;
-      // Exponential friction, frame-rate independent.
-      scrollVel *= Math.pow(SCROLL_FRICTION, dt / 16);
-      if (Math.abs(scrollVel) < SCROLL_MIN_VEL) { momentumRAF = null; return; }
-      const before = window.scrollY;
-      window.scrollBy(0, scrollVel * dt);
-      // Hit the top/bottom — no rubber-band, just stop.
-      if (window.scrollY === before) { momentumRAF = null; scrollVel = 0; return; }
-      momentumRAF = requestAnimationFrame(step);
-    };
-    momentumRAF = requestAnimationFrame(step);
-  }
-
-  function enableRecordingScroll() {
-    // touchmove must be non-passive so preventDefault() is honoured.
-    document.addEventListener("touchstart", recTouchStart, { passive: true });
-    document.addEventListener("touchmove", recTouchMove, { passive: false });
-    document.addEventListener("touchend", recTouchEnd, { passive: true });
-    document.addEventListener("touchcancel", recTouchEnd, { passive: true });
-  }
-
-  function disableRecordingScroll() {
-    document.removeEventListener("touchstart", recTouchStart, { passive: true });
-    document.removeEventListener("touchmove", recTouchMove, { passive: false });
-    document.removeEventListener("touchend", recTouchEnd, { passive: true });
-    document.removeEventListener("touchcancel", recTouchEnd, { passive: true });
-    stopMomentum();
-    scrollTouchLastY = null;
-    scrollTouchId = null;
+    ui.duration.textContent = clockText(seconds);
   }
 
   // ---------- Motion capture -----------------------------------------------
@@ -1519,7 +1450,7 @@ async function loadMLModules() {
     const receivedAt = performance.now();
     if (state.lastSampleReceivedAt === null || receivedAt - state.lastSampleReceivedAt > SENSOR_WATCHDOG_MS) {
       setSessionState("Recording…");
-      ui.forecastNote.textContent = 'Reading train motion…';
+      ui.forecastNote.textContent = '';
     }
     state.lastSampleReceivedAt = receivedAt;
     scheduleRender(); // idempotent — keeps the loop alive if it ever stopped
@@ -1559,14 +1490,10 @@ async function loadMLModules() {
 
   // ---------- Permission flow ----------------------------------------------
 
-  ui.sensorBtn.addEventListener("click", async () => {
+  async function requestMotion() {
+    ui.recordBtn.disabled = true;
+    ui.openTools.disabled = true;
     try {
-      if (typeof DeviceMotionEvent === "undefined") {
-        setPill("denied", "Sensors unsupported");
-        setSessionState("Open this page on a phone");
-        return;
-      }
-
       // iOS 13+ requires an explicit permission request from a user gesture.
       if (typeof DeviceMotionEvent.requestPermission === "function") {
         // Ask for orientation (the compass) in the same tap. Both requests
@@ -1581,35 +1508,26 @@ async function loadMLModules() {
         } catch { /* Optional compass permission cannot prevent motion recording. */ }
         const response = await motionAsk;
         if (response !== "granted") {
-          setPill("denied", "Permission denied");
-          setSessionState("Allow motion access to start a recording.");
-          return;
+          ui.sensorWarning.textContent = "Allow motion access in Safari to record.";
+          return false;
         }
       }
-      // Browsers without requestPermission (Android, desktop) need no prompt.
-
-      setPill("granted", "Sensors ready");
-      setSessionState("Ready");
+      state.motionAllowed = true;
+      return true;
+    } catch {
+      ui.sensorWarning.textContent = "Couldn’t enable motion. Check permissions and try again.";
+      return false;
+    } finally {
       ui.recordBtn.disabled = false;
-      // Collapse the enable button once granted — it's done its job and the
-      // space is better spent on the charts/forecast.
-      ui.sensorBtn.classList.add("hidden");
-      hapticTick(10);
-    } catch (err) {
-      console.error("[MotionLab] Motion permission request failed:", err);
-      setPill("denied", "Permission error");
-      setSessionState(
-        err?.name === "NotAllowedError"
-          ? "The tap must come directly from you \u2014 try again"
-          : "Couldn’t enable motion. Tap Enable sensors to try again."
-      );
+      ui.openTools.disabled = false;
     }
-  });
+  }
 
   // ---------- Recording ----------------------------------------------------
 
   function finishRecordingControls() {
-    ui.recordBtn.disabled = false;
+    ui.recordBtn.disabled = state.memoryUnsaved;
+    ui.openTools.disabled = false;
     ui.clearBtn.disabled = state.data.length === 0;
     ui.recordLabel.textContent = 'Start recording';
     // Return focus when the dismissed sheet or disabled Finish button lost it.
@@ -1636,11 +1554,12 @@ async function loadMLModules() {
     state.nativePreparation++;
     ui.saveOneDriveBtn.disabled=true;
     ui.saveOneDriveBtn.classList.add('hidden');
-    ui.saveOneDriveHelp.classList.add('hidden');
+    ui.hint.textContent = 'Keep the app open and your phone still.';
     clearInterval(state.journalTimer);
     state.journalTimer = setInterval(() => protectRecording(false), 5000);
     ui.recordLabel.textContent = 'Finish recording';
-    ui.saveStatus.textContent = 'Recording · local recovery copy every 5 seconds';
+    ui.saveStatus.textContent = '';
+    ui.saveStatus.classList.remove('error');
     ui.sensorWarning.textContent = '';
     state.data = [];
     state.dataTrimmed = false;
@@ -1684,24 +1603,18 @@ async function loadMLModules() {
       state.watchdogId = null;
       if (state.recording && state.data.length === 0) {
         setSessionState("Waiting for sensors");
-        ui.forecastNote.textContent = 'No motion readings yet. Keep the app open.';
+        ui.forecastNote.textContent = 'Waiting for motion sensors';
       }
     }, SENSOR_WATCHDOG_MS);
 
-    ui.recordBtn.classList.add("is-recording"); // circle → stop square (CSS)
-    ui.sessionState.classList.add("recording"); // pulsing red dot (CSS)
-    document.body.classList.add("recording");   // route panning through JS (CSS)
-    // Take over scrolling on the main thread so the page still scrolls but the
-    // sensors never stall (see enableRecordingScroll).
-    // Live controls fit on one screen. No scroll, menus, haptics, or handling.
-    document.getElementById("toolsGroup").open = false;
+    document.body.classList.add("recording");
     window.scrollTo(0, 0);
     setSessionState("Recording\u2026");
     ui.clearBtn.disabled = true;
 
     ui.liveForcastCard.classList.remove('hidden');
     clearForecastPodium();
-    ui.forecastNote.textContent = 'Waiting for motion evidence…';
+    ui.forecastNote.textContent = '';
     setForecastStyle("provisional");   // nothing is firm until the braking freeze
 
     hapticTick(15);
@@ -1721,16 +1634,12 @@ async function loadMLModules() {
     window.removeEventListener("devicemotion", handleMotion);
     window.removeEventListener("deviceorientation", handleOrientation);
     window.removeEventListener("deviceorientationabsolute", handleOrientation);
-    disableRecordingScroll();                      // restore native scrolling
-    document.body.classList.remove("recording");   // restore native touch-action
+    document.body.classList.remove("recording");
 
     if (state.watchdogId !== null) {
       clearTimeout(state.watchdogId);
       state.watchdogId = null;
     }
-
-    ui.recordBtn.classList.remove("is-recording"); // stop square → circle (CSS)
-    ui.sessionState.classList.remove("recording");
 
     const hasData = state.data.length > 0;
     document.body.classList.toggle('trip-ended', hasData);
@@ -1740,21 +1649,20 @@ async function loadMLModules() {
     // verdict — by now the platform is in view, so a better answer would be
     // worthless; the app exists to call it before anyone can see.
     if (hasData && state.lastLivePrediction) {
-      ui.forecastNote.textContent = state.lastLivePrediction.firm
-        ? "Frozen when you finished recording"
-        : "Frozen when you finished recording; the estimate was still tentative";
+      ui.lineName.textContent = 'Prediction';
+      ui.forecastNote.textContent = state.lastLivePrediction.firm ? '' : 'Early estimate';
     } else {
-      ui.liveForcastCard.classList.remove("hidden");
       clearForecastPodium();
-      ui.forecastDirection.textContent = hasData ? 'No platform estimate' : 'No motion recorded';
-      ui.forecastNote.textContent = hasData
-        ? 'Recording finished before a platform estimate was available.'
-        : 'Check sensor access, then start a new recording.';
+      ui.liveForcastCard.classList.add('no-call');
+      ui.forecastDirection.textContent = hasData ? 'No estimate' : 'No motion';
+      ui.forecastNote.textContent = '';
       setForecastStyle('provisional');
     }
 
     setSessionState(hasData ? "Recorded" : "No data recorded");
-    if (!hasData) ui.saveStatus.textContent = 'No motion was recorded. Check sensor access, then try again.';
+    ui.sensorWarning.textContent = hasData ? '' : 'Check motion access and try again.';
+    ui.saveStatus.textContent = '';
+    ui.hint.textContent = 'Start before leaving Stockwell.';
     ui.clearBtn.disabled = true;
 
     state.sync?.setRecording(false);
@@ -1767,6 +1675,7 @@ async function loadMLModules() {
   async function finishTrip() {
     if (state.recording || state.finishing) return;
     state.finishing = true;
+    ui.openTools.disabled = true;
     ui.recordBtn.disabled = true;
     ui.recordLabel.textContent = 'Saving…';
     let trainingMessage = '';
@@ -1798,16 +1707,16 @@ async function loadMLModules() {
       showCloudError(error);
     } finally {
       state.finishing = false;
-      ui.saveOneDriveBtn.disabled = state.memoryUnsaved || !state.nativeSave?.supported();
+      ui.saveOneDriveBtn.disabled = state.memoryUnsaved || !state.nativeSave?.file;
       finishRecordingControls();
       await renderLocalRecordings().catch(showCloudError);
       window.dispatchEvent(new Event('brixton:idle'));
     }
   }
 
-  ui.recordBtn.addEventListener("click", () => {
-    if (state.recording) stopRecording();
-    else startRecording();
+  ui.recordBtn.addEventListener("click", async () => {
+    if (state.recording) return stopRecording();
+    if (state.motionAllowed || await requestMotion()) startRecording();
   });
 
   ui.generateTestDataBtn.addEventListener("click", () => {
@@ -1911,8 +1820,12 @@ async function loadMLModules() {
     clearForecastPodium();
     document.body.classList.remove('trip-ended');
     ui.liveForcastCard.classList.remove('hidden');
-    ui.forecastDirection.textContent = 'Ready at Stockwell';
-    ui.forecastNote.textContent = 'Start recording before the train leaves.';
+    ui.forecastNote.textContent = '';
+    ui.saveOneDriveBtn.classList.add('hidden');
+    ui.saveStatus.textContent = '';
+    ui.sensorWarning.textContent = '';
+    ui.recordBtn.disabled = false;
+    ui.tools.close();
     setForecastStyle('provisional');
     document.getElementById('emergencyDownload')?.remove();
     document.getElementById('retryLocalSave')?.remove();
@@ -1979,18 +1892,14 @@ async function loadMLModules() {
   }
 
   async function init() {
-    if (typeof DeviceMotionEvent === "undefined") {
-      setPill("denied", "Sensors unsupported");
-      ui.sensorBtn.disabled = true;
-      setSessionState("Open this page on a phone");
-    } else if (!window.isSecureContext) {
-      // The permission API silently fails over plain HTTP — say so up front.
-      setPill("denied", "HTTPS required");
-      ui.sensorBtn.disabled = true;
-      setSessionState("Serve this page over HTTPS");
-    }
-
     await initJourneyTools();
+    if (typeof DeviceMotionEvent === "undefined") {
+      ui.sensorWarning.textContent = "Open this app on a phone to record.";
+    } else if (!window.isSecureContext) {
+      ui.sensorWarning.textContent = "Motion access requires HTTPS.";
+    } else {
+      ui.recordBtn.disabled = false;
+    }
     requestPersistentStorage(); // ask iOS not to evict our recordings
     setupResizeHandling();
     updateSessionInfo();

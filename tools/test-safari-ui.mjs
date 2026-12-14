@@ -80,6 +80,7 @@ try {
   await fs.mkdir(path.join(root, 'test-results'), {recursive:true});
   const capture = name => page.screenshot({path:path.join(root,'test-results',name+'.png'), scale:'css'});
   check('The train poster loads', await page.evaluate(()=>document.querySelector('.poster').naturalWidth>0));
+  check('The landing screen has no artwork', !await page.locator('.art').isVisible());
   await capture('home');
   await page.evaluate(()=>Object.assign(document.querySelector('.app-shell').style,{paddingTop:'69px',paddingBottom:'50px'}));
   const fits = () => page.evaluate(() => {
@@ -99,6 +100,7 @@ try {
     !motionLab.state.recording && !document.querySelector('#recordBtn').disabled && document.querySelector('#sensorWarning').textContent.includes('motion access')));
   await page.evaluate(() => {DeviceMotionEvent.requestPermission = async () => 'granted';});
   await startTrip();
+  check('The recording screen retains its artwork', await page.locator('.art').isVisible());
   check('Finish fits between the same simulated iPhone insets', await fits());
   await capture('recording');
   check('Safari receives motion and exposes Finish', await page.evaluate(() => motionLab.state.data.length >= 35) &&
